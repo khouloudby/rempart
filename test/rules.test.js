@@ -36,7 +36,7 @@ test('CronJob, List et initContainers sont lus', () => {
 });
 test('chaque règle est complète dans les trois langues', () => RULES.forEach(r => { for (const l of ['fr', 'en', 'ar']) assert.ok(r.name[l] && r.why[l]); yaml.load(r.fix); }));
 test('les exemples du site sont ceux du dossier exemples', () => {
-  const site = fs.readFileSync(`${__dirname}/../index.html`, 'utf8');
+  const site = fs.readFileSync(`${__dirname}/../app.js`, 'utf8');
   for (const f of ['dangereux', 'moyen', 'protege']) assert.ok(site.includes(JSON.stringify(fs.readFileSync(`${__dirname}/../exemples/${f}.yaml`, 'utf8'))), f);
 });
 
@@ -104,4 +104,9 @@ test('les priorités commencent par ce qui coupe le chemin', () => {
   const d = load('dangereux'), p = prioritize(analyze(d).findings, attackPaths(d));
   assert.equal(p.length, 30);
   assert.deepEqual(p.slice(0, 3).map(f => f.rule.id).sort(), ['cluster-admin', 'plain-secret', 'privileged']);
+});
+test('la page interdit toute connexion extérieure', () => {
+  const page = fs.readFileSync(`${__dirname}/../index.html`, 'utf8');
+  assert.match(page, /default-src 'none'; script-src 'self'/); assert.match(page, /connect-src 'none'/);
+  assert.doesNotMatch(page, /(src|href)="https?:/);
 });
