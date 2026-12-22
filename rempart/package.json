@@ -1,0 +1,10 @@
+{
+  "name": "rempart",
+  "version": "0.4.0",
+  "description": "Explique simplement les erreurs de sécurité des fichiers Kubernetes, en français, anglais et arabe.",
+  "license": "MIT",
+  "private": true,
+  "bin": { "rempart": "cli.js" },
+  "scripts": { "test": "node --test" },
+  "dependencies": { "js-yaml": "4.1.0" }
+}

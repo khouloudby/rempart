@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Rempart pour Kubernetes</title>
+<meta name="claude:search" content="Free French, English and Arabic checker for Kubernetes YAML security. Paste a manifest, get a score out of 100, plain-language risks an attack path showing how mistakes combine, and an automatically fixed file to copy. Drawn as a cobalt blue sky with a white wall whose stones fall out when a rule fails. Also a manifest linter or misconfiguration scanner for beginners.">
+<meta name="description" content="Collez un fichier Kubernetes : Rempart trouve les erreurs de sécurité et explique comment les corriger.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Red+Hat+Display:wght@500;700;900&family=Red+Hat+Mono&family=Cairo:wght@500;700;900&display=swap">
+<style>
+[hidden]{display:none!important}
+:root{color-scheme:light dark;--sky:#1746c8;--deep:#0c2675;--sun:#ffc21a;--fire:#e2401b;--bg:light-dark(#fff,#0a1636);--ink:light-dark(#0c1c4d,#eef2ff);--soft:light-dark(#4a5785,#b4c0ea);--line:light-dark(#cdd6f3,#2b3c74);--code:light-dark(#edf1fe,#13234f);--bad:light-dark(#bd3010,#ff9a7d)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:500 16px/1.55 "Red Hat Display",system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3,p,ul{margin:0;padding:0}ul{list-style:none}
+h2{font-weight:900;font-size:clamp(28px,4vw,40px);line-height:1.08;margin-bottom:22px;text-wrap:balance}h3{font-size:20px;line-height:1.25;font-weight:700}
+.band{padding:clamp(32px,5vw,64px) max(16px,calc((100vw - 1200px)/2),4vw)}
+button,.file{min-height:44px;border:0;border-radius:6px;padding:9px 18px;font:700 16px "Red Hat Display",Cairo,sans-serif;cursor:pointer;display:inline-flex;align-items:center}
+textarea,pre{font:14px/1.55 "Red Hat Mono",Consolas,monospace}
+:focus-visible,.file:focus-within{outline:3px solid var(--sun);outline-offset:3px}
+html:not([lang=fr]) [data-fr],html:not([lang=en]) [data-en],html:not([lang=ar]) [data-ar]{display:none}
+html[lang=ar] body{font-family:Cairo,"Red Hat Display",Tahoma,sans-serif}html[lang=ar] h1,html[lang=ar] h2{line-height:1.35}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+header{background:var(--sky);color:#fff;padding-top:14px}
+.bar{display:flex;justify-content:space-between;align-items:center;margin-bottom:22px}.bar strong{font-size:22px;font-weight:900}
+.bar{flex-wrap:wrap;gap:10px}.langs{display:flex;gap:6px}.langs button{padding:6px 12px;font-size:15px}.langs [aria-pressed=true]{background:#fff;color:#0c1c4d}
+.ghost{background:none;color:#fff;border:1.5px solid #9fb6ff}
+h1{font-weight:900;font-size:clamp(32px,5vw,50px);line-height:1.05;max-width:18ch;margin-bottom:24px}
+.tool{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:28px 40px;align-items:end}
+.fixb{background:#fff;color:#0c1c4d;width:100%;justify-content:center;margin-top:10px}
+textarea{width:100%;height:330px;font-size:16px;background:var(--deep);color:#fff;border:1.5px solid #6d8cf0;border-radius:8px;padding:14px;resize:vertical;white-space:pre;display:block}
+.pick{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 12px}.pick .ghost{font-size:15px;padding:8px 13px}
+.go{background:var(--sun);color:#231a00;font-size:18px;width:100%;justify-content:center;margin-top:12px}
+.private{font-size:15px;margin-top:10px;color:#dbe4ff}
+.file input{position:absolute;opacity:0;width:1px;height:1px}
+.score{display:flex;align-items:baseline;gap:14px;flex-wrap:wrap;margin-bottom:18px}.score b{font-size:clamp(72px,10vw,112px);font-weight:900;line-height:.85}.score span{font-size:20px;font-weight:700}
+.top{display:grid;grid-template-columns:repeat(5,1fr);gap:0 9%}.top i{height:30px;background:#fff;border-radius:3px 3px 0 0}
+#wall{display:grid;grid-template-columns:repeat(24,minmax(0,1fr));gap:5px;background:#a9bdf5;border-top:8px solid #fff;padding:5px 0 0}
+#wall li{grid-column:span 6;min-height:46px;background:#fff;color:#0c1c4d;display:flex;align-items:center;justify-content:center;text-align:center;padding:5px 6px;font-size:14px;font-weight:700;line-height:1.15;box-shadow:inset 0 -5px #d9e2ff}
+#wall li:nth-child(8n+5){grid-column:span 7}#wall li:nth-child(8n+8){grid-column:span 5}
+#wall li:nth-last-child(-n+2){grid-column:span 12}
+#wall .ko{background:var(--fire);color:#fff;box-shadow:inset 0 0 0 4px #7d1c06}
+#wall .na{background:#c9d6fb;color:#3d4c80;box-shadow:none;font-weight:500}
+.ground{height:14px;background:var(--sun);margin-top:0}
+@media(max-width:820px){.tool{grid-template-columns:minmax(0,1fr)}textarea{height:250px}}
+@media(max-width:480px){#wall li:nth-child(n){grid-column:span 8;min-height:50px;font-size:13px;padding:4px}}
+</style>
+<header class="band">
+<div class="bar"><strong>Rempart</strong><div class="langs" id="langs"><button type="button" class="ghost" data-l="fr" lang="fr">Français</button><button type="button" class="ghost" data-l="en" lang="en">English</button><button type="button" class="ghost" data-l="ar" lang="ar">العربية</button></div></div>
+<h1><span data-fr>Votre fichier Kubernetes tient-il debout ?</span><span data-en>Will your Kubernetes file hold?</span><span data-ar>هل يصمد ملف Kubernetes الخاص بك؟</span></h1>
+<div class="tool">
+<div>
+<div class="pick" id="pick"></div>
+<label for="src" class="private"><span data-fr>Collez votre fichier YAML</span><span data-en>Paste your YAML file</span><span data-ar>ألصق ملف YAML هنا</span></label>
+<textarea id="src" dir="ltr" spellcheck="false" autocapitalize="off" autocomplete="off"></textarea>
+<button type="button" class="go" id="go"><span data-fr>Vérifier la sécurité</span><span data-en>Check security</span><span data-ar>افحص الأمان</span></button>
+<button type="button" class="fixb" id="auto"><span data-fr>Corriger automatiquement</span><span data-en>Fix automatically</span><span data-ar>أصلح تلقائيًا</span></button>
+<p class="private"><span data-fr>L’analyse se fait dans votre navigateur. Votre fichier n’est envoyé nulle part.</span><span data-en>The check runs in your browser. Your file is not sent anywhere.</span><span data-ar>يتم الفحص داخل متصفحك، ولا يُرسل ملفك إلى أي مكان.</span></p>
+</div>
+<div>
+<div class="score" role="status" aria-live="polite"><b id="num"></b><span id="verdict"></span></div>
+<div class="top" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
+<ul id="wall"></ul><div class="ground"></div>
+</div>
+</div>
+</header>
+<style>
+.f{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px 40px;padding:26px 0;border-top:1px solid var(--line)}
+.lv{font-weight:700;color:var(--soft)}.lv.hard{color:var(--bad)}
+.f p{margin-top:8px}.wh{color:var(--soft);font-size:15px;overflow-wrap:anywhere}
+pre{background:var(--code);border-radius:8px;padding:16px;margin:0 0 10px;overflow-x:auto}
+.copy{background:none;color:var(--ink);border:1.5px solid var(--soft)}
+#msg{font-size:18px;max-width:62ch}
+.how{background:var(--sun);color:#231a00}.steps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:28px}.steps p{margin-top:6px}
+footer{font-size:15px;color:var(--soft)}
+@media(max-width:760px){.f,.steps{grid-template-columns:minmax(0,1fr)}}
+</style>
+<main>
+<style>
+.hack{background:var(--deep);color:#fff}
+.hack>p{max-width:66ch;font-size:17px}
+.chain{margin-top:34px}.chain h3{margin-bottom:14px}
+.chain ol{list-style:none;margin:0;padding:0;display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:30px}
+.chain li{position:relative;background:#fff;color:#0c1c4d;border-radius:6px;padding:16px;font-weight:700;line-height:1.3;display:flex;flex-direction:column;justify-content:space-between;gap:14px}
+.chain li+li::before{content:"";position:absolute;left:-25px;top:50%;width:15px;height:15px;margin-top:-8px;border-top:4px solid var(--sun);border-right:4px solid var(--sun);transform:rotate(45deg)}
+[dir=rtl] .chain li+li::before{left:auto;right:-25px;transform:rotate(-135deg)}
+.first{display:inline-block;background:var(--sun);color:#231a00;border-radius:4px;padding:2px 10px;font-weight:700;font-size:15px;margin-bottom:8px}
+.chain li.end{background:var(--fire);color:#fff}
+.cut{font-size:14px;font-weight:500;border-top:2px dashed currentColor;padding-top:10px}.cut b{display:block}
+@media(max-width:820px){.chain ol{grid-auto-flow:row}.chain li+li::before{left:50%;top:-24px;margin:0 0 0 -8px;transform:rotate(135deg)}[dir=rtl] .chain li+li::before{left:50%;right:auto;transform:rotate(135deg)}}
+</style>
+<section class="band hack" id="hack" hidden><h2 id="hackT"></h2><p><span data-fr>Une seule erreur semble petite. Ensemble, elles forment un chemin. Ce scénario est possible si l’application a une faille. Corrigez une étape et le chemin est coupé à cet endroit.</span><span data-en>One mistake looks small. Together, they form a path. This scenario is possible if the app has a flaw. Fix one step and the path is cut there.</span><span data-ar>الخطأ الواحد يبدو صغيرًا، لكن الأخطاء معًا تصنع طريقًا. هذا السيناريو ممكن إذا كانت في التطبيق ثغرة. أصلح خطوة فينقطع الطريق عندها.</span></p><div id="chains"></div></section>
+<section class="band" id="fixed" hidden><h2 id="fixT"></h2><p style="max-width:68ch;margin-bottom:16px"><span data-fr>Rempart a corrigé ce qui ne demande pas de deviner. Les mots de passe, versions, limites et dossiers restent à faire vous-même. Les commentaires ne sont pas conservés. Testez ce fichier avant la production : une application prévue pour tourner en administrateur peut refuser de démarrer.</span><span data-en>Rempart fixed what needs no guessing. Passwords, versions, limits and folders are left to you. Comments are not kept. Test this file before production: an app built to run as administrator may refuse to start.</span><span data-ar>أصلح Rempart ما لا يحتاج إلى تخمين. تبقى عليك كلمات المرور والإصدارات والحدود والمجلدات. لا يحتفظ الملف بالتعليقات. اختبره قبل الاستعمال الحقيقي، فقد يرفض تطبيق مصمم للعمل بصلاحيات المدير أن يبدأ.</span></p><pre id="out" dir="ltr" style="max-height:420px;overflow:auto"></pre><button type="button" class="copy" data-out="1"></button></section>
+<section class="band" id="res"><h2 id="count"></h2><p id="msg"></p><div id="list"></div></section>
+<section class="band how"><h2><span data-fr>Comment la note est calculée</span><span data-en>How the score works</span><span data-ar>كيف تُحسب النتيجة</span></h2>
+<div class="steps">
+<div><h3><span data-fr>30 règles</span><span data-en>30 rules</span><span data-ar>30 قاعدة</span></h3><p><span data-fr>Chaque pierre du mur est une règle. Rouge : protection absente. Pâle : la règle ne concerne pas ce fichier.</span><span data-en>Each stone in the wall is a rule. Red: missing protection. Pale: the rule does not concern this file.</span><span data-ar>كل حجر في السور قاعدة. الأحمر: حماية ناقصة. الباهت: القاعدة لا تخص هذا الملف.</span></p></div>
+<div><h3><span data-fr>4 niveaux</span><span data-en>4 levels</span><span data-ar>4 مستويات</span></h3><p><span data-fr>Une erreur critique enlève plus de points. Une seule suffit pour rester sous 50.</span><span data-en>A critical mistake costs more points. A single one keeps you under 50.</span><span data-ar>الخطأ الحرج ينقص نقاطًا أكثر، وخطأ حرج واحد يبقي النتيجة تحت 50.</span></p></div>
+<div><h3><span data-fr>Une aide, pas une garantie</span><span data-en>A help, not a guarantee</span><span data-ar>مساعدة وليست ضمانًا</span></h3><p><span data-fr>100 veut dire que les règles qui concernent ce fichier sont respectées. Testez chaque correction avant la production.</span><span data-en>100 means the rules that concern this file pass. Test every fix before production.</span><span data-ar>تعني 100 أن القواعد التي تخص هذا الملف محترمة. اختبر كل إصلاح قبل الاستعمال الحقيقي.</span></p></div>
+</div></section>
+</main>
+<footer class="band"><p>Khouloud Ben Yemna, 2026. <span data-fr>Code libre sous licence MIT. Lecture du YAML par js-yaml.</span><span data-en>Open source under the MIT licence. YAML parsing by js-yaml.</span><span data-ar>برنامج مفتوح المصدر برخصة MIT. قراءة YAML بواسطة js-yaml.</span></p></footer>
+<script src="vendor/js-yaml.min.js"></script>
+<script src="rules.js"></script>
+<script>
+{
+const $=i=>document.getElementById(i),esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt()+';');
+const EX={"dangereux": "apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: boutique\n  namespace: boutique\nspec:\n  selector:\n    matchLabels: { app: boutique }\n  template:\n    metadata:\n      labels: { app: boutique }\n    spec:\n      hostNetwork: true\n      shareProcessNamespace: true\n      containers:\n        - name: web\n          image: boutique:latest\n          args: [\"--api-token=exemple-a-changer\"]\n          ports:\n            - containerPort: 8080\n              hostPort: 80\n          securityContext:\n            privileged: true\n            procMount: Unmasked\n            capabilities:\n              add: [\"SYS_ADMIN\"]\n          env:\n            - name: DB_PASSWORD\n              value: exemple-a-changer\n      volumes:\n        - name: racine\n          hostPath: { path: / }\n        - name: docker\n          hostPath: { path: /var/run/docker.sock }\n---\napiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: reglages\n  namespace: boutique\ndata:\n  smtp_password: exemple-a-changer\n---\napiVersion: rbac.authorization.k8s.io/v1\nkind: ClusterRole\nmetadata:\n  name: tout-faire\nrules:\n  - apiGroups: [\"*\"]\n    resources: [\"*\"]\n    verbs: [\"*\"]\n  - apiGroups: [\"rbac.authorization.k8s.io\"]\n    resources: [\"clusterroles\"]\n    verbs: [\"escalate\"]\n---\napiVersion: rbac.authorization.k8s.io/v1\nkind: ClusterRoleBinding\nmetadata:\n  name: boutique-admin\nroleRef:\n  apiGroup: rbac.authorization.k8s.io\n  kind: ClusterRole\n  name: cluster-admin\nsubjects:\n  - kind: ServiceAccount\n    name: default\n    namespace: boutique\n  - kind: Group\n    name: system:unauthenticated\n    apiGroup: rbac.authorization.k8s.io\n---\napiVersion: networking.k8s.io/v1\nkind: Ingress\nmetadata:\n  name: site\n  namespace: boutique\nspec:\n  rules:\n    - host: boutique.example\n      http:\n        paths:\n          - path: /\n            pathType: Prefix\n            backend:\n              service: { name: boutique, port: { number: 80 } }\n---\napiVersion: v1\nkind: Service\nmetadata:\n  name: boutique\n  namespace: boutique\nspec:\n  selector: { app: boutique }\n  externalIPs: [\"203.0.113.10\"]\n  ports:\n    - port: 80\n      targetPort: 8080\n---\napiVersion: v1\nkind: Secret\nmetadata:\n  name: paiement\n  namespace: boutique\nstringData:\n  cle: exemple-a-changer\n", "moyen": "apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: blog\nspec:\n  selector:\n    matchLabels: { app: blog }\n  template:\n    metadata:\n      labels: { app: blog }\n    spec:\n      containers:\n        - name: web\n          image: blog:2.1.0\n          env:\n            - name: SMTP_PASSWORD\n              value: exemple-a-changer\n          resources:\n            limits: { memory: 256Mi }\n          readinessProbe:\n            httpGet: { path: /, port: 8080 }\n---\napiVersion: v1\nkind: Service\nmetadata:\n  name: blog\nspec:\n  selector: { app: blog }\n  ports:\n    - port: 80\n      targetPort: 8080\n", "protege": "apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: banque\nspec:\n  selector:\n    matchLabels: { app: banque }\n  template:\n    metadata:\n      labels: { app: banque }\n    spec:\n      automountServiceAccountToken: false\n      securityContext:\n        runAsNonRoot: true\n        runAsUser: 10001\n      containers:\n        - name: api\n          image: banque:3.0.1\n          securityContext:\n            allowPrivilegeEscalation: false\n            readOnlyRootFilesystem: true\n            capabilities:\n              drop: [\"ALL\"]\n          env:\n            - name: DB_PASSWORD\n              valueFrom:\n                secretKeyRef: { name: banque-db, key: password }\n          resources:\n            requests: { cpu: 100m, memory: 128Mi }\n            limits: { memory: 256Mi }\n          readinessProbe:\n            httpGet: { path: /health, port: 8080 }\n"};
+const T={fr:{ex:{dangereux:'Exemple dangereux',moyen:'Exemple moyen',protege:'Exemple protégé'},open:'Ouvrir un fichier',lv:{critical:'Critique',high:'Élevé',medium:'Moyen',low:'Faible'},copy:'Copier la correction',ok:'Copié',no:'Sélectionnez le texte pour le copier',n:n=>n?`${n} ${n>1?'protections absentes':'protection absente'}`:'Aucune erreur trouvée',good:'Le mur est complet. Gardez ces réglages et vérifiez aussi vos images, par exemple avec Trivy.',v:s=>s<50?'En danger':s<80?'Fragile':s<100?'Presque solide':'Solide',none:'Rien à vérifier ici',noneM:'Collez par exemple un fichier Deployment, Pod, CronJob, Ingress, ConfigMap ou ClusterRole.',fixed:(a,b)=>`Fichier corrigé : de ${a} à ${b} sur 100`,cf:'Copier le fichier corrigé',cut:'À corriger ici',hack:{cluster:'Un pirate pourrait prendre tout le cluster',node:'Un pirate pourrait prendre le serveur',data:'Un pirate pourrait lire un mot de passe'},shut:'Aucune entrée publique vue dans ce fichier',first:'À corriger en premier',err:'Fichier illisible',line:'Vérifiez la ligne',more:n=>` et ${n} ${n>1?'autres':'autre'}`},
+en:{ex:{dangereux:'Dangerous example',moyen:'Average example',protege:'Protected example'},open:'Open a file',lv:{critical:'Critical',high:'High',medium:'Medium',low:'Low'},copy:'Copy the fix',ok:'Copied',no:'Select the text to copy it',n:n=>n?`${n} missing ${n>1?'protections':'protection'}`:'No mistakes found',good:'The wall is complete. Keep these settings and scan your images too, for example with Trivy.',v:s=>s<50?'In danger':s<80?'Fragile':s<100?'Almost solid':'Solid',none:'Nothing to check here',noneM:'Paste for example a Deployment, Pod, CronJob, Ingress, ConfigMap or ClusterRole.',fixed:(a,b)=>`Fixed file: from ${a} to ${b} out of 100`,cf:'Copy the fixed file',cut:'Fix it here',hack:{cluster:'An attacker could take the whole cluster',node:'An attacker could take the server',data:'An attacker could read a password'},shut:'No public entry seen in this file',first:'Fix this first',err:'Cannot read this file',line:'Check line',more:n=>` and ${n} more`},
+ar:{ex:{dangereux:'مثال خطير',moyen:'مثال متوسط',protege:'مثال محمي'},open:'افتح ملفًا',lv:{critical:'حرج',high:'مرتفع',medium:'متوسط',low:'منخفض'},copy:'انسخ الإصلاح',ok:'تم النسخ',no:'حدد النص لنسخه',n:n=>n?`الحمايات الناقصة: ${n}`:'لا توجد أخطاء',good:'السور مكتمل. حافظ على هذه الإعدادات وافحص صورك أيضًا، بأداة مثل Trivy.',v:s=>s<50?'في خطر':s<80?'هش':s<100?'شبه متين':'متين',none:'لا يوجد ما يُفحص هنا',noneM:'ألصق مثلًا ملف Deployment أو Pod أو CronJob أو Ingress أو ConfigMap أو ClusterRole.',fixed:(a,b)=>`الملف بعد الإصلاح: من ${a} إلى ${b} على 100`,cf:'انسخ الملف بعد الإصلاح',cut:'أصلح هنا',hack:{cluster:'قد يسيطر المخترق على الكلاستر كله',node:'قد يسيطر المخترق على الخادم',data:'قد يقرأ المخترق كلمة مرور'},shut:'لا يظهر مدخل عام في هذا الملف',first:'ابدأ بهذا',err:'تعذرت قراءة الملف',line:'تحقق من السطر',more:n=>` و${n} غيرها`}};
+const SHORT={privileged:['Privilèges','Privileges','الصلاحيات'],'host-namespaces':['Accès machine','Host access','الوصول للخادم'],'plain-secret':['Mots de passe','Passwords','كلمات المرور'],'host-path':['Dossiers serveur','Server folders','مجلدات الخادم'],'run-as-root':['Administrateur','Root user','المدير'],'privilege-escalation':['Gain de droits','Extra rights','كسب الصلاحيات'],capabilities:['Droits Linux','Linux rights','صلاحيات Linux'],'image-tag':['Version image','Image version','إصدار الصورة'],limits:['Mémoire','Memory','الذاكرة'],'read-only':['Fichiers protégés','Read-only files','حماية الملفات'],'service-token':['Clé du cluster','Cluster key','مفتاح الكلاستر'],probes:['Bonne santé','Health check','فحص السلامة'],'secret-args':['Commandes','Commands','الأوامر'],'runtime-socket':['Moteur','Engine','المحرك'],'rbac-wildcard':['Rôles','Roles','الأدوار'],'cluster-admin':['Admin cluster','Cluster admin','مدير الكلاستر'],'configmap-secret':['ConfigMap','ConfigMap','ConfigMap'],'dangerous-capabilities':['Droits ajoutés','Added rights','صلاحيات مضافة'],'host-port':['Ports','Ports','المنافذ'],'ingress-tls':['HTTPS','HTTPS','HTTPS'],'rbac-escalate':['Montée de droits','Rights growth','زيادة الصلاحيات'],'anonymous-binding':['Accès anonyme','Anonymous access','دخول مجهول'],'rbac-secrets':['Lecture secrets','Secret reading','قراءة الأسرار'],'rbac-exec':['Terminal','Terminal','نافذة الأوامر'],'secret-in-file':['Secrets','Secrets','الأسرار'],'external-ip':['Adresses','Addresses','العناوين'],'shared-processes':['Processus','Processes','البرامج'],'proc-mount':['Infos système','System info','معلومات النظام'],'default-account':['Compte défaut','Default account','الحساب الافتراضي'],requests:['Besoins','Needs','الاحتياجات']};
+let last='',fixing=false;const load=()=>jsyaml.loadAll(Rempart.octal(last));
+const run=()=>{const l=document.documentElement.lang,t=T[l];let r,err;
+try{r=Rempart.analyze(load())}catch(e){err=e}
+const bad=new Set((r?.findings||[]).map(f=>f.rule.id)),off=err||r.score===null;
+$('wall').innerHTML=Rempart.RULES.map(x=>`<li class="${bad.has(x.id)?'ko':!off&&!r.applies.includes(x.id)?'na':''}">${esc((SHORT[x.id]||[x.name.fr,x.name.en,x.name.ar])[['fr','en','ar'].indexOf(l)])}</li>`).join('');$('wall').style.opacity=off?.35:1;
+$('num').textContent=off?'–':r.score;$('verdict').textContent=off?'':'/ 100, '+t.v(r.score).toLowerCase();
+$('count').textContent=err?t.err:off?t.none:t.n(r.findings.length);
+$('msg').textContent=err?(err.mark?`${t.line} ${err.mark.line+1}.`:err.message):off?t.noneM:r.findings.length?'':t.good;
+const paths=off?[]:Rempart.attackPaths(load());$('hack').hidden=!paths.length;
+$('list').innerHTML=off?'':Rempart.prioritize(r.findings,paths).map((f,i)=>`<article class="f"><div>${f.cutsPath&&i<3?`<span class="first">${t.first}</span>`:''}<p class="lv ${/critical|high/.test(f.rule.level)?'hard':''}" style="margin:0">${t.lv[f.rule.level]}</p><h3>${esc(f.rule.name[l])}</h3><p>${esc(f.rule.why[l])}</p><p class="wh">${esc(f.where.slice(0,3).join(' ; '))}${f.where.length>3?t.more(f.where.length-3):''}</p></div><div><pre id="fix${i}" dir="ltr">${esc(f.rule.fix)}</pre><button type="button" class="copy" data-fix="${i}">${t.copy}</button></div></article>`).join('');
+if(paths.length){$('hackT').textContent=t.hack[paths[0].impact];$('chains').innerHTML=paths.slice(0,3).map(a=>`<div class="chain"><h3>${esc(a.app)}${a.exposed?'':'. '+t.shut}</h3><ol>${a.steps.map((x,i)=>`<li class="${i==a.steps.length-1?'end':''}"><span>${esc(x[l])}</span>${x.cut?`<span class="cut">${t.cut}<b>${esc(Rempart.RULES.find(q=>q.id==x.cut).name[l])}</b></span>`:''}</li>`).join('')}</ol></div>`).join('')}
+$('auto').disabled=!!off;$('auto').style.opacity=off?.5:1;$('fixed').hidden=off||!fixing;
+if(!off&&fixing){const d=Rempart.autofix(load());$('fixT').textContent=t.fixed(r.score,Rempart.analyze(d).score);$('out').textContent=d.filter(Boolean).map(x=>jsyaml.dump(x,{noRefs:true,lineWidth:-1})).join('---\n');document.querySelector('[data-out]').textContent=t.cf}};
+const check=()=>{last=$('src').value;fixing=false;run()};const show=i=>$(i).scrollIntoView({behavior:matchMedia('(prefers-reduced-motion:reduce)').matches?'auto':'smooth'});
+const lang=l=>{document.documentElement.lang=l;document.documentElement.dir=l=='ar'?'rtl':'ltr';for(const b of $('langs').children)b.setAttribute('aria-pressed',b.dataset.l==l);const t=T[l];$('pick').innerHTML=Object.keys(EX).map(k=>`<button type="button" class="ghost" data-ex="${k}">${t.ex[k]}</button>`).join('')+`<label class="ghost file">${t.open}<input type="file" id="file" accept=".yaml,.yml,.txt"></label>`;run()};
+document.addEventListener('click',async e=>{const b=e.target.closest('button');if(!b)return;
+if(b.dataset.ex){$('src').value=EX[b.dataset.ex];check()}
+if(b.id=='go'){check();show($('hack').hidden?'res':'hack')}
+if(b.id=='auto'){last=$('src').value;fixing=true;run();show($('fixed').hidden?'res':'fixed')}
+if(b.dataset.l){const l=b.dataset.l;lang(l);try{history.replaceState(null,'','#'+l)}catch{}}
+if(b.dataset.fix||b.dataset.out){const t=T[document.documentElement.lang],o=b.dataset.out;try{await navigator.clipboard.writeText($(o?'out':'fix'+b.dataset.fix).textContent);b.textContent=t.ok}catch{b.textContent=t.no}setTimeout(()=>b.textContent=o?t.cf:t.copy,2000)}});
+document.addEventListener('change',async e=>{if(e.target.id=='file'&&e.target.files[0]){$('src').value=await e.target.files[0].text();check()}});
+$('src').value=last=EX.dangereux;
+const h=()=>T[location.hash.slice(1)]?location.hash.slice(1):'';
+addEventListener('hashchange',()=>h()&&lang(h()));lang(h()||'fr');
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,105 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: boutique
+  namespace: boutique
+spec:
+  selector:
+    matchLabels: { app: boutique }
+  template:
+    metadata:
+      labels: { app: boutique }
+    spec:
+      hostNetwork: true
+      shareProcessNamespace: true
+      containers:
+        - name: web
+          image: boutique:latest
+          args: ["--api-token=exemple-a-changer"]
+          ports:
+            - containerPort: 8080
+              hostPort: 80
+          securityContext:
+            privileged: true
+            procMount: Unmasked
+            capabilities:
+              add: ["SYS_ADMIN"]
+          env:
+            - name: DB_PASSWORD
+              value: exemple-a-changer
+      volumes:
+        - name: racine
+          hostPath: { path: / }
+        - name: docker
+          hostPath: { path: /var/run/docker.sock }
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: reglages
+  namespace: boutique
+data:
+  smtp_password: exemple-a-changer
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: tout-faire
+rules:
+  - apiGroups: ["*"]
+    resources: ["*"]
+    verbs: ["*"]
+  - apiGroups: ["rbac.authorization.k8s.io"]
+    resources: ["clusterroles"]
+    verbs: ["escalate"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: boutique-admin
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: cluster-admin
+subjects:
+  - kind: ServiceAccount
+    name: default
+    namespace: boutique
+  - kind: Group
+    name: system:unauthenticated
+    apiGroup: rbac.authorization.k8s.io
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: site
+  namespace: boutique
+spec:
+  rules:
+    - host: boutique.example
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service: { name: boutique, port: { number: 80 } }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: boutique
+  namespace: boutique
+spec:
+  selector: { app: boutique }
+  externalIPs: ["203.0.113.10"]
+  ports:
+    - port: 80
+      targetPort: 8080
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: paiement
+  namespace: boutique
+stringData:
+  cle: exemple-a-changer

@@ -1,0 +1,19 @@
+name: Rempart
+description: Vérifie la sécurité des fichiers Kubernetes et explique les erreurs simplement
+inputs:
+  path:
+    description: Fichier ou dossier à vérifier
+    required: true
+  min:
+    description: Note minimale, de 0 à 100
+    default: "70"
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        REMPART_PATH: ${{ inputs.path }}
+        REMPART_MIN: ${{ inputs.min }}
+      run: |
+        npm ci --silent --prefix "$GITHUB_ACTION_PATH"
+        node "$GITHUB_ACTION_PATH/cli.js" "$REMPART_PATH" --min "$REMPART_MIN"
