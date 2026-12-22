@@ -3,7 +3,7 @@ const root = path.join(__dirname, '..');
 const run = (args, input) => spawnSync(process.execPath, ['cli.js', ...args], { cwd: root, encoding: 'utf8', input });
 test('scan affiche la note, les niveaux et le chemin', () => {
   const r = run(['scan', 'exemples/dangereux.yaml', '--lang', 'fr']);
-  assert.equal(r.status, 0); assert.match(r.stdout, /0\/100/); assert.match(r.stdout, /1\. Le pirate arrive par Ingress site/); assert.match(r.stdout, /Total : 30/);
+  assert.equal(r.status, 0); assert.match(r.stdout, /0\/100/); assert.match(r.stdout, /1\. Le pirate arrive par Ingress site/); assert.match(r.stdout, /Total : 36/);
 });
 test('--exit-code et --severity bloquent un pipeline', () => {
   assert.equal(run(['scan', 'exemples/moyen.yaml', '--severity', 'CRITICAL', '--exit-code', '1']).status, 1);

@@ -4,7 +4,7 @@
 
 [**Try it in your browser**](https://khouloudby.github.io/rempart/#en) · [Français](README.fr.md) · [العربية](https://khouloudby.github.io/rempart/#ar)
 
-Rempart checks 30 security rules and explains each problem in plain English, French or Arabic. It is made for people who are learning Kubernetes.
+Rempart checks 36 security rules and explains each problem in plain English, French or Arabic. It is made for people who are learning Kubernetes.
 
 ## Your file stays with you
 
@@ -78,11 +78,11 @@ The attack path is still shown.
 
 ## Tested on real projects
 
-Version 0.8 was run on 290 public files from [kubernetes/examples](https://github.com/kubernetes/examples), [Argo CD](https://github.com/argoproj/argo-cd), [Online Boutique](https://github.com/GoogleCloudPlatform/microservices-demo) and [ingress-nginx](https://github.com/kubernetes/ingress-nginx), with no crash. This run revealed a false alarm on `prometheus-adapter`, now fixed and covered by a test. It does not measure how many problems Rempart misses.
+Version 0.9 was run on 290 public files from [kubernetes/examples](https://github.com/kubernetes/examples), [Argo CD](https://github.com/argoproj/argo-cd), [Online Boutique](https://github.com/GoogleCloudPlatform/microservices-demo) and [ingress-nginx](https://github.com/kubernetes/ingress-nginx), with no crash. This run revealed a false alarm on `prometheus-adapter`, now fixed and covered by a test. It does not measure how many problems Rempart misses.
 
 ## Limits
 
-- 30 rules is a small set. [Trivy](https://github.com/aquasecurity/trivy) and [Kubescape](https://github.com/kubescape/kubescape) check far more. Use them for production.
+- 36 rules is a small set. [Trivy](https://github.com/aquasecurity/trivy) and [Kubescape](https://github.com/kubescape/kubescape) check far more. Use them for production.
 - Rempart reads files only. It does not scan images or watch a cluster.
 - The corrected file loses its comments. Test it before you use it.
 

@@ -1,4 +1,4 @@
-// Moteur de Rempart : 30 règles de sécurité pour les fichiers Kubernetes.
+// Moteur de Rempart : 36 règles de sécurité pour les fichiers Kubernetes.
 // Le même fichier sert au site (navigateur), à la commande (cli.js) et aux tests.
 //
 // Une règle contient : id, level, name, why (risque), fix (extrait à copier)
@@ -14,6 +14,8 @@
   const NOT_SECRET = /(_FILE|_PATH|_NAME|_URL|_TTL|_EXPIRY|_EXPIRATION)$/i;
   const sec = c => c.securityContext || {};
   const list = x => (Array.isArray(x) ? x.filter(Boolean) : []);
+  // Réglages acceptés par le niveau « baseline » des Pod Security Standards de Kubernetes.
+  const SAFE_SYSCTLS = ['kernel.shm_rmid_forced', 'net.ipv4.ip_local_port_range', 'net.ipv4.ip_unprivileged_port_start', 'net.ipv4.tcp_syncookies', 'net.ipv4.ping_group_range', 'net.ipv4.ip_local_reserved_ports', 'net.ipv4.tcp_keepalive_time', 'net.ipv4.tcp_fin_timeout', 'net.ipv4.tcp_keepalive_intvl', 'net.ipv4.tcp_keepalive_probes'];
   const DANGEROUS = ['ALL', 'SYS_ADMIN', 'NET_ADMIN', 'SYS_PTRACE', 'SYS_MODULE', 'DAC_READ_SEARCH', 'BPF', 'SYS_RAWIO'];
   const cap = x => String(x).toUpperCase().replace(/^CAP_/, '');
   const looksSecret = (name, value) => SECRET.test(name || '') && !NOT_SECRET.test(name || '') &&
@@ -21,7 +23,11 @@
   const any = (xs, wanted) => list(xs).some(x => x === '*' || wanted.includes(x));
   // Un rôle limité à un autre groupe (ex. custom.metrics.k8s.io) ne touche ni aux pods ni aux secrets.
   const core = x => (Array.isArray(x.apiGroups) ? x.apiGroups : []).some(g => g === '' || g === '*');
-  const allows = (o, resources, verbs) => list(o.rules).some(x => core(x) && any(x.resources, resources) && any(x.verbs, verbs));
+  const group = (x, ...names) => (Array.isArray(x.apiGroups) ? x.apiGroups : []).some(g => g === '*' || names.includes(g));
+  const CHANGE = ['create', 'update', 'patch'];
+  // Un rôle qui peut modifier toutes les ressources est signalé une seule fois, par rbac-wildcard.
+  const everything = x => core(x) && list(x.resources).includes('*') && any(x.verbs, CHANGE);
+  const allows = (o, resources, verbs) => list(o.rules).some(x => core(x) && !everything(x) && any(x.resources, resources) && any(x.verbs, verbs));
   // Le réglage du conteneur passe avant celui du pod.
   const setting = (c, pod, key) => (sec(c)[key] !== undefined ? sec(c)[key] : sec(pod)[key]);
 
@@ -52,10 +58,10 @@
       fix: '# Remove the volume that uses this path\n# /var/run/docker.sock',
       check: (_, pod) => list(pod.volumes).some(v => /(docker|containerd|crio)\.sock$/.test((v.hostPath || {}).path || '')) },
     { id: 'rbac-wildcard', level: 'critical', kinds: ['Role', 'ClusterRole'],
-      name: { fr: 'Rôle qui autorise tout', en: 'Role that allows everything' },
-      why: { fr: 'Celui qui reçoit ce rôle peut tout lire, modifier et supprimer.', en: 'Whoever gets this role can read, change and delete everything.' },
+      name: { fr: 'Rôle qui peut tout modifier', en: 'Role that can change everything' },
+      why: { fr: 'Celui qui reçoit ce rôle peut agir sur toutes les ressources, y compris les secrets et les droits.', en: 'Whoever gets this role can act on every resource, including secrets and rights.' },
       fix: 'rules:\n  - apiGroups: [""]\n    resources: ["configmaps"]\n    verbs: ["get", "list"]',
-      check: o => list(o.rules).some(x => core(x) && list(x.verbs).includes('*') && list(x.resources).includes('*')) },
+      check: o => list(o.rules).some(everything) },
     { id: 'cluster-admin', level: 'critical', kinds: ['RoleBinding', 'ClusterRoleBinding'],
       name: { fr: 'Droits d’administrateur du cluster', en: 'Cluster administrator rights' },
       why: { fr: 'Le compte reçoit le rôle le plus puissant de Kubernetes. S’il est volé, tout est perdu.', en: 'The account gets the most powerful Kubernetes role. If it is stolen, everything is lost.' },
@@ -71,11 +77,31 @@
       why: { fr: 'Une personne qui n’est pas connectée reçoit des droits dans le cluster.', en: 'Someone who is not logged in receives rights in the cluster.' },
       fix: 'subjects:\n  - kind: ServiceAccount\n    name: my-app\n    namespace: my-namespace',
       check: o => list(o.subjects).some(x => ['system:anonymous', 'system:unauthenticated'].includes(x.name)) },
+    { id: 'broad-binding', level: 'critical', kinds: ['RoleBinding', 'ClusterRoleBinding'],
+      name: { fr: 'Droits donnés à un groupe trop large', en: 'Rights given to a group that is too wide' },
+      why: { fr: 'Tous les comptes connectés, ou le groupe des administrateurs, reçoivent ces droits.', en: 'Every logged-in account, or the administrators group, receives these rights.' },
+      fix: 'subjects:\n  - kind: ServiceAccount\n    name: my-app\n    namespace: my-namespace',
+      check: o => list(o.subjects).some(x => ['system:authenticated', 'system:serviceaccounts', 'system:masters'].includes(x.name)) },
+    { id: 'rbac-webhooks', level: 'critical', kinds: ['Role', 'ClusterRole'],
+      name: { fr: 'Rôle qui modifie les contrôles du cluster', en: 'Role that changes cluster checks' },
+      why: { fr: 'Ce rôle peut lire ou modifier tout ce qui est envoyé au cluster, y compris les secrets.', en: 'This role can read or change everything sent to the cluster, secrets included.' },
+      fix: 'rules:\n  - apiGroups: ["admissionregistration.k8s.io"]\n    resources: ["validatingwebhookconfigurations"]\n    verbs: ["get", "list"]',
+      check: o => list(o.rules).some(x => !everything(x) && group(x, 'admissionregistration.k8s.io') && any(x.resources, ['mutatingwebhookconfigurations', 'validatingwebhookconfigurations']) && any(x.verbs, CHANGE)) },
+    { id: 'rbac-bindings', level: 'high', kinds: ['Role', 'ClusterRole'],
+      name: { fr: 'Rôle qui distribue des droits', en: 'Role that hands out rights' },
+      why: { fr: 'Ce rôle peut donner ses propres droits à un autre compte, et cacher un accès.', en: 'This role can give its own rights to another account, and hide an access.' },
+      fix: 'rules:\n  - apiGroups: ["rbac.authorization.k8s.io"]\n    resources: ["rolebindings"]\n    verbs: ["get", "list"]',
+      check: o => list(o.rules).some(x => !everything(x) && group(x, 'rbac.authorization.k8s.io') && any(x.resources, ['rolebindings', 'clusterrolebindings']) && any(x.verbs, CHANGE)) },
+    { id: 'rbac-nodes', level: 'high', kinds: ['Role', 'ClusterRole'],
+      name: { fr: 'Rôle qui parle directement aux serveurs', en: 'Role that talks directly to servers' },
+      why: { fr: 'Ce rôle peut lancer des commandes dans les applications sans passer par les contrôles habituels.', en: 'This role can run commands in apps without going through the usual checks.' },
+      fix: '# Remove "nodes/proxy" from the list\nresources: ["nodes"]\nverbs: ["get", "list"]',
+      check: o => allows(o, ['nodes/proxy'], ['get', 'create']) },
     { id: 'rbac-secrets', level: 'high', kinds: ['Role', 'ClusterRole'],
       name: { fr: 'Rôle qui lit les secrets', en: 'Role that reads secrets' },
       why: { fr: 'Celui qui vole ce compte lit tous les mots de passe à sa portée.', en: 'Whoever steals this account can read every password within reach.' },
       fix: 'rules:\n  - apiGroups: [""]\n    resources: ["secrets"]\n    resourceNames: ["my-secret"]\n    verbs: ["get"]',
-      check: o => list(o.rules).some(x => core(x) && !list(x.resourceNames).length && any(x.resources, ['secrets']) && any(x.verbs, ['get', 'list', 'watch'])) },
+      check: o => list(o.rules).some(x => core(x) && !everything(x) && !list(x.resourceNames).length && any(x.resources, ['secrets']) && any(x.verbs, ['get', 'list', 'watch'])) },
     { id: 'rbac-exec', level: 'high', kinds: ['Role', 'ClusterRole'],
       name: { fr: 'Rôle qui entre dans les conteneurs', en: 'Role that enters containers' },
       why: { fr: 'Ce rôle peut ouvrir un terminal dans les applications et y lancer des commandes.', en: 'This role can open a terminal inside apps and run commands there.' },
@@ -141,6 +167,16 @@
       why: { fr: 'Un conteneur piraté peut voir et arrêter les programmes des autres.', en: 'A hacked container can see and stop the programs of the others.' },
       fix: 'spec:\n  shareProcessNamespace: false',
       check: (_, pod) => pod.shareProcessNamespace === true },
+    { id: 'rbac-workloads', level: 'medium', kinds: ['Role', 'ClusterRole'],
+      name: { fr: 'Rôle qui lance des applications', en: 'Role that starts apps' },
+      why: { fr: 'Celui qui lance une application peut lui donner les secrets et les comptes du même espace.', en: 'Whoever starts an app can give it the secrets and accounts of the same namespace.' },
+      fix: 'rules:\n  - apiGroups: ["apps"]\n    resources: ["deployments"]\n    verbs: ["get", "list"]',
+      check: o => list(o.rules).some(x => !everything(x) && any(x.verbs, CHANGE) && ((core(x) && any(x.resources, ['pods'])) || (group(x, 'apps', 'batch') && any(x.resources, ['deployments', 'daemonsets', 'statefulsets', 'replicasets', 'jobs', 'cronjobs'])))) },
+    { id: 'sysctls', level: 'medium', scope: 'pod',
+      name: { fr: 'Réglages du système risqués', en: 'Risky system settings' },
+      why: { fr: 'Ces réglages du noyau peuvent gêner les autres applications du même serveur.', en: 'These kernel settings can disturb other apps on the same server.' },
+      fix: '# Remove the unsafe entries\nsecurityContext:\n  sysctls: []',
+      check: (_, pod) => list(sec(pod).sysctls).some(x => !SAFE_SYSCTLS.includes(x.name)) },
     { id: 'proc-mount', level: 'medium',
       name: { fr: 'Informations du système visibles', en: 'System information visible' },
       why: { fr: 'Le conteneur voit des parties du système que Kubernetes cache normalement.', en: 'The container sees parts of the system that Kubernetes normally hides.' },
@@ -180,12 +216,18 @@
 
   // Textes en arabe : [nom, risque]. Une règle sans texte arabe s'affiche en français.
   const AR = {
+    'broad-binding': ['صلاحيات لمجموعة واسعة جدًا', 'تحصل كل الحسابات المسجلة أو مجموعة المديرين على هذه الصلاحيات.'],
+    'rbac-webhooks': ['دور يغيّر فحوص الكلاستر', 'يستطيع هذا الدور قراءة أو تعديل كل ما يُرسل إلى الكلاستر، ومنه الأسرار.'],
+    'rbac-bindings': ['دور يوزع الصلاحيات', 'يستطيع هذا الدور منح صلاحياته لحساب آخر وإخفاء طريق للدخول.'],
+    'rbac-nodes': ['دور يتصل بالخوادم مباشرة', 'يستطيع هذا الدور تنفيذ أوامر داخل التطبيقات دون المرور بالفحوص المعتادة.'],
+    'rbac-workloads': ['دور يشغّل التطبيقات', 'من يشغّل تطبيقًا يستطيع أن يمنحه أسرار المساحة نفسها وحساباتها.'],
+    'sysctls': ['إعدادات نظام خطرة', 'قد تزعج إعدادات النواة هذه التطبيقات الأخرى على الخادم نفسه.'],
     'privileged': ['حاوية بصلاحيات كاملة', 'تملك الحاوية كل الصلاحيات تقريبًا على الخادم. إذا اخترق أحد التطبيق فقد يتحكم في الخادم.'],
     'host-namespaces': ['وصول مباشر إلى الخادم', 'يشارك التطبيق شبكة الخادم أو برامجه، فيستطيع رؤية ما تفعله البرامج الأخرى.'],
     'plain-secret': ['كلمة مرور مكتوبة في الملف', 'كل من يقرأ هذا الملف يعرف كلمة المرور. إذا وصل الملف إلى GitHub فيجب تغييرها.'],
     'secret-args': ['كلمة مرور داخل الأمر', 'تظهر كلمة المرور في هذا الملف وفي قائمة البرامج التي تعمل.'],
     'runtime-socket': ['التحكم في محرك الحاويات', 'بهذا الملف من الخادم يستطيع التطبيق تشغيل حاويات أخرى والسيطرة على الخادم.'],
-    'rbac-wildcard': ['دور يسمح بكل شيء', 'من يحصل على هذا الدور يستطيع قراءة كل شيء وتعديله وحذفه.'],
+    'rbac-wildcard': ['دور يستطيع تعديل كل شيء', 'من يحصل على هذا الدور يستطيع التصرف في كل الموارد، ومنها الأسرار والصلاحيات.'],
     'cluster-admin': ['صلاحيات مدير الكلاستر', 'يحصل الحساب على أقوى دور في Kubernetes. إذا سُرق الحساب ضاع كل شيء.'],
     'rbac-escalate': ['دور يستطيع زيادة صلاحياته', 'يستطيع هذا الدور أن يمنح نفسه صلاحيات أكثر أو أن يتصرف باسم حساب آخر.'],
     'anonymous-binding': ['صلاحيات بدون كلمة مرور', 'شخص لم يسجل الدخول يحصل على صلاحيات داخل الكلاستر.'],
@@ -215,6 +257,8 @@
 
   // Les corrections sont écrites en anglais. Seuls leurs commentaires sont traduits.
   const COMMENTS = {
+    '# Remove "nodes/proxy" from the list': { fr: '# Retirez "nodes/proxy" de la liste', ar: '# احذف "nodes/proxy" من القائمة' },
+    '# Remove the unsafe entries': { fr: '# Retirez les réglages risqués', ar: '# احذف الإعدادات الخطرة' },
     '# Remove the volume that uses this path': { fr: '# Supprimez le volume qui utilise ce chemin', ar: '# احذف وحدة التخزين التي تستعمل هذا المسار' },
     '# Remove the "escalate", "bind" and "impersonate" verbs': { fr: '# Retirez les actions "escalate", "bind" et "impersonate"', ar: '# احذف الأفعال "escalate" و"bind" و"impersonate"' },
     '# Remove "pods/exec" from the list': { fr: '# Retirez "pods/exec" de la liste', ar: '# احذف "pods/exec" من القائمة' },

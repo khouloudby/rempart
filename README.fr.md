@@ -53,13 +53,13 @@ steps:
       min: "70"
 ```
 
-## Les 30 règles
+## Les 36 règles
 
 | Niveau | Règles |
 |---|---|
-| Critique | conteneur privilégié, accès direct à la machine, mot de passe dans le fichier ou la commande, contrôle du moteur de conteneurs, rôle qui autorise tout, rôle qui augmente ses droits, administrateur du cluster, accès anonyme |
-| Élevé | rôle qui lit les secrets, rôle qui entre dans les conteneurs, Secret enregistré dans le fichier, adresse externe imposée, mot de passe dans une ConfigMap, droits Linux dangereux, dossier du serveur monté, application en administrateur |
-| Moyen | gain de droits, droits Linux conservés, version de l'image, limite de mémoire, port ouvert sur la machine, processus partagés, informations du système visibles, compte par défaut, site sans HTTPS |
+| Critique | conteneur privilégié, accès direct à la machine, mot de passe dans le fichier ou la commande, contrôle du moteur de conteneurs, rôle qui peut tout modifier, rôle qui augmente ses droits, administrateur du cluster, accès anonyme, groupe trop large, rôle qui modifie les contrôles du cluster |
+| Élevé | rôle qui lit les secrets, rôle qui distribue des droits, rôle qui parle aux serveurs, rôle qui entre dans les conteneurs, Secret enregistré dans le fichier, adresse externe imposée, mot de passe dans une ConfigMap, droits Linux dangereux, dossier du serveur monté, application en administrateur |
+| Moyen | rôle qui lance des applications, réglages du système risqués, gain de droits, droits Linux conservés, version de l'image, limite de mémoire, port ouvert sur la machine, processus partagés, informations du système visibles, compte par défaut, site sans HTTPS |
 | Faible | fichiers modifiables, besoins non indiqués, clé du cluster, test de bonne santé |
 
 Seules les règles qui concernent votre fichier comptent dans la note. Une erreur critique la garde sous 50.
@@ -77,11 +77,11 @@ Sans raison, la règle échoue toujours. L'exception reste visible dans le rappo
 
 ## Testé sur de vrais projets
 
-La version 0.8 a été lancée sur 290 fichiers publics (kubernetes/examples, Argo CD, Online Boutique, ingress-nginx), sans plantage. Ce test a révélé une fausse alerte sur `prometheus-adapter`, corrigée depuis. Il ne mesure pas les problèmes que Rempart ne voit pas.
+La version 0.9 a été lancée sur 290 fichiers publics (kubernetes/examples, Argo CD, Online Boutique, ingress-nginx), sans plantage. Ce test a révélé une fausse alerte sur `prometheus-adapter`, corrigée depuis. Il ne mesure pas les problèmes que Rempart ne voit pas.
 
 ## Limites
 
-Rempart vérifie 30 règles et ne garantit pas la sécurité d'une application. Il ne cherche pas les failles dans les images. Pour cela, utilisez un outil comme [Trivy](https://github.com/aquasecurity/trivy).
+Rempart vérifie 36 règles et ne garantit pas la sécurité d'une application. Il ne cherche pas les failles dans les images. Pour cela, utilisez un outil comme [Trivy](https://github.com/aquasecurity/trivy).
 
 ## Ajouter une règle
 

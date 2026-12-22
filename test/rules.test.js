@@ -5,7 +5,7 @@ const ids = r => r.findings.map(f => f.rule.id);
 const pod = (c = {}, spec = {}) => analyze([{ kind: 'Pod', metadata: { name: 'p' }, spec: { containers: [{ name: 'c', image: 'a:1', ...c }], ...spec } }]);
 const has = (r, id) => ids(r).includes(id);
 
-test('le fichier dangereux échoue aux 30 règles', () => { const r = run('dangereux'); assert.equal(RULES.length, 30); assert.deepEqual(RULES.map(x => x.id).filter(x => !ids(r).includes(x)), []); assert.equal(r.score, 0); });
+test('le fichier dangereux échoue aux 36 règles', () => { const r = run('dangereux'); assert.equal(RULES.length, 36); assert.deepEqual(RULES.map(x => x.id).filter(x => !ids(r).includes(x)), []); assert.equal(r.score, 0); });
 test('le fichier protégé obtient 100', () => { const r = run('protege'); assert.deepEqual(ids(r), []); assert.equal(r.score, 100); });
 test('le fichier moyen est entre les deux', () => { const r = run('moyen'); assert.ok(r.score > 0 && r.score < 50, String(r.score)); });
 test('un problème critique garde la note sous 50', () => assert.ok(pod({ securityContext: { privileged: true } }).score <= 49));
@@ -102,7 +102,7 @@ test('les textes arabes sont en arabe, y compris dans le scénario', () => {
 });
 test('les priorités commencent par ce qui coupe le chemin', () => {
   const d = load('dangereux'), p = prioritize(analyze(d).findings, attackPaths(d));
-  assert.equal(p.length, 30);
+  assert.equal(p.length, 36);
   assert.deepEqual(p.slice(0, 3).map(f => f.rule.id).sort(), ['cluster-admin', 'plain-secret', 'privileged']);
 });
 test('la page interdit toute connexion extérieure', () => {
@@ -131,4 +131,19 @@ test('une exception demande une raison et reste visible', () => {
   assert.ok(has(p({ 'rempart/ignore': 'privileged' }), 'privileged'));
   const ok = p({ 'rempart/ignore': 'privileged, probes', 'rempart/reason': 'Agent réseau' });
   assert.ok(!has(ok, 'privileged')); assert.ok(has(ok, 'run-as-root')); assert.deepEqual(ok.ignored.map(x => x.id).sort(), ['privileged', 'probes']);
+});
+test('problèmes que Trivy voyait et que Rempart manquait', () => {
+  const g = (apiGroup, resources, verbs) => ({ kind: 'ClusterRole', rules: [{ apiGroups: [apiGroup], resources, verbs }] });
+  one('rbac-bindings', g('rbac.authorization.k8s.io', ['rolebindings'], ['create']), g('rbac.authorization.k8s.io', ['rolebindings'], ['get']));
+  one('rbac-webhooks', g('admissionregistration.k8s.io', ['mutatingwebhookconfigurations'], ['patch']), g('admissionregistration.k8s.io', ['mutatingwebhookconfigurations'], ['list']));
+  one('rbac-nodes', g('', ['nodes/proxy'], ['get']), g('', ['nodes'], ['get']));
+  one('rbac-workloads', g('apps', ['deployments'], ['create']), g('metrics.k8s.io', ['pods'], ['create']));
+  one('broad-binding', { kind: 'ClusterRoleBinding', subjects: [{ kind: 'Group', name: 'system:authenticated' }] }, { kind: 'ClusterRoleBinding', subjects: [{ kind: 'Group', name: 'equipe' }] });
+  assert.ok(has(pod({}, { securityContext: { sysctls: [{ name: 'kernel.msgmax' }] } }), 'sysctls'));
+  assert.ok(!has(pod({}, { securityContext: { sysctls: [{ name: 'net.ipv4.tcp_syncookies' }] } }), 'sysctls'));
+});
+test('un rôle qui autorise tout donne une seule alerte', () => assert.deepEqual(ids(analyze([{ kind: 'ClusterRole', rules: [{ apiGroups: ['*'], resources: ['*'], verbs: ['*'] }] }])), ['rbac-wildcard']));
+test('un rôle presque total donne une seule alerte (cas réel : argocd-server)', () => {
+  assert.deepEqual(ids(analyze([{ kind: 'ClusterRole', rules: [{ apiGroups: ['*'], resources: ['*'], verbs: ['delete', 'get', 'patch'] }] }])), ['rbac-wildcard']);
+  assert.ok(!has(analyze([{ kind: 'ClusterRole', rules: [{ apiGroups: ['*'], resources: ['*'], verbs: ['get', 'list'] }] }]), 'rbac-wildcard'));
 });
