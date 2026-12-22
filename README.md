@@ -4,7 +4,7 @@
 
 [**Try it in your browser**](https://khouloudby.github.io/rempart/#en) · [Français](README.fr.md) · [العربية](https://khouloudby.github.io/rempart/#ar)
 
-Rempart checks 36 security rules and explains each problem in plain English, French or Arabic. It is made for people who are learning Kubernetes.
+Rempart checks more than 35 security rules and explains each problem in plain English, French or Arabic. It is made for people who are learning Kubernetes.
 
 ## Your file stays with you
 
@@ -50,6 +50,25 @@ kubectl kustomize overlays/dev | rempart scan -
 helm template ./chart | rempart scan -
 ```
 
+## Sort the flaws found by Trivy
+
+Trivy lists the flaws in an image. `rempart triage` tells you which to fix first: it checks whether the app is open to the outside and what an attacker could reach next.
+
+```bash
+trivy image --format json -o site.json boutique/site:1.0
+rempart triage k8s/ site.json
+```
+
+| Order | When |
+|---|---|
+| Now | critical or high, fix available, app open to the outside |
+| Next | critical or high, fix available, no way in seen |
+| Later | medium, low or unknown |
+
+Flaws with no fix are listed separately. System packages are grouped, because rebuilding the image fixes them together. Try it from this repository: `rempart triage demo-trivy/app.yaml demo-trivy/site.json demo-trivy/rapports.json`.
+
+This is an order, not proof. Rempart does not know whether your code uses the weak part. It recognises Ingress, Gateway API, Traefik IngressRoute, LoadBalancer, NodePort and host ports, not other ways in (Istio, tunnels, external proxies). For analysis of a running cluster, see [KubeHound](https://github.com/DataDog/KubeHound) and [Kubescape](https://github.com/kubescape/kubescape).
+
 ## GitHub Actions
 
 ```yaml
@@ -82,8 +101,8 @@ Version 0.9 was run on 290 public files from [kubernetes/examples](https://githu
 
 ## Limits
 
-- 36 rules is a small set. [Trivy](https://github.com/aquasecurity/trivy) and [Kubescape](https://github.com/kubescape/kubescape) check far more. Use them for production.
-- Rempart reads files only. It does not scan images or watch a cluster.
+- This is a small set of rules. [Trivy](https://github.com/aquasecurity/trivy) and [Kubescape](https://github.com/kubescape/kubescape) check far more. Use them for production.
+- Rempart reads files only. It does not scan images itself or watch a cluster.
 - The corrected file loses its comments. Test it before you use it.
 
 ## Feedback
@@ -92,4 +111,4 @@ False alarm, missing rule or unclear explanation? Please [open an issue](https:/
 
 ## About
 
-Built by Khouloud Ben Yemna, with AI assistance. MIT licence. The `vendor` folder contains js-yaml (MIT) and the Red Hat and Cairo fonts (SIL Open Font License).
+Built by Khouloud Ben Yemna, with AI assistance. MIT licence. The flaws in `demo-trivy` come from Trivy's own test reports (Apache 2.0). The `vendor` folder contains js-yaml (MIT) and the Red Hat and Cairo fonts (SIL Open Font License).

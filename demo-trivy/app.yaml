@@ -1,0 +1,44 @@
+# Deux applications : le site est ouvert vers l'extérieur, les rapports restent à l'intérieur.
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: site, namespace: boutique }
+spec:
+  selector: { matchLabels: { app: site } }
+  template:
+    metadata: { labels: { app: site } }
+    spec:
+      containers:
+        - name: site
+          image: boutique/site:1.0
+          env:
+            - { name: DB_PASSWORD, value: exemple-a-changer }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: site, namespace: boutique }
+spec:
+  selector: { app: site }
+  ports: [{ port: 80, targetPort: 8080 }]
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata: { name: site, namespace: boutique }
+spec:
+  tls: [{ hosts: [boutique.example], secretName: site-tls }]
+  rules:
+    - host: boutique.example
+      http:
+        paths:
+          - { path: /, pathType: Prefix, backend: { service: { name: site, port: { number: 80 } } } }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: rapports, namespace: boutique }
+spec:
+  selector: { matchLabels: { app: rapports } }
+  template:
+    metadata: { labels: { app: rapports } }
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - { name: rapports, image: "boutique/rapports:1.0" }

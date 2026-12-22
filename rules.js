@@ -1,4 +1,4 @@
-// Moteur de Rempart : 36 règles de sécurité pour les fichiers Kubernetes.
+// Moteur de Rempart : les règles de sécurité pour les fichiers Kubernetes.
 // Le même fichier sert au site (navigateur), à la commande (cli.js) et aux tests.
 //
 // Une règle contient : id, level, name, why (risque), fix (extrait à copier)
@@ -32,6 +32,8 @@
   const setting = (c, pod, key) => (sec(c)[key] !== undefined ? sec(c)[key] : sec(pod)[key]);
 
   const RULES = [
+    // === MA RÈGLE : à écrire sous cette ligne ===
+
     { id: 'privileged', level: 'critical',
       name: { fr: 'Conteneur privilégié', en: 'Privileged container' },
       why: { fr: 'Le conteneur a presque tous les droits sur la machine. Un pirate qui entre dans l’application peut contrôler le serveur.', en: 'The container has almost full rights on the machine. An attacker who gets into the app can control the server.' },
@@ -308,7 +310,10 @@
   // Relie les objets du fichier pour raconter ce qu'un pirate pourrait faire, étape par étape.
   // "cut" est la règle à corriger pour couper le chemin à cette étape.
   // C'est un scénario possible : il suppose d'abord une faille dans l'application.
-  function attackPaths(docs) {
+  const attackPaths = docs => exposure(docs).filter(p => p.impact);
+
+  // Pour chaque application : ses images, sa porte d'entrée et ce qu'un pirate atteindrait. impact vaut null si rien n'aggrave la faille.
+  function exposure(docs) {
     const objects = flatten(docs), ns = o => (o.metadata || {}).namespace || 'default', name = o => (o.metadata || {}).name || '?';
     const of = (...k) => objects.filter(o => k.includes(o.kind)), paths = [];
     for (const o of objects) {
@@ -320,8 +325,14 @@
       const names = services.map(name);
       const backends = i => [(i.spec || {}).defaultBackend, ...list((i.spec || {}).rules).flatMap(x => list((x.http || {}).paths).map(y => y.backend))].map(b => ((b || {}).service || {}).name);
       const ingress = of('Ingress').find(i => ns(i) === ns(o) && backends(i).some(b => names.includes(b)));
+      // Gateway API et Traefik : deux autres façons d'ouvrir une application. Une route attachée à un Service reste interne.
+      const route = of('HTTPRoute', 'GRPCRoute', 'TLSRoute', 'TCPRoute', 'IngressRoute', 'IngressRouteTCP').find(i => {
+        const s = i.spec || {}, parents = list(s.parentRefs), rules = [...list(s.rules), ...list(s.routes)];
+        if (parents.length && parents.every(x => x.kind === 'Service')) return false;
+        return rules.some(x => [...list(x.backendRefs), ...list(x.services)].some(b => names.includes(b.name) && (b.namespace || ns(i)) === ns(o)));
+      });
       const open = services.find(v => ['LoadBalancer', 'NodePort'].includes((v.spec || {}).type) || list((v.spec || {}).externalIPs).length);
-      const door = ingress ? `Ingress ${name(ingress)}` : open ? `Service ${name(open)}` : '';
+      const door = ingress ? `Ingress ${name(ingress)}` : route ? `${route.kind} ${name(route)}` : open ? `Service ${name(open)}` : '';
       const direct = pod.hostNetwork === true || containers.some(c => list(c.ports).some(x => x.hostPort));
       if (door) steps.push({ fr: `Le pirate arrive par ${door}`, en: `The attacker comes in through ${door}`, ar: `يدخل المخترق عبر ${door}` });
       else if (direct) steps.push({ fr: 'Le pirate joint le port ouvert sur la machine', en: 'The attacker reaches the port open on the machine', ar: 'يصل المخترق إلى المنفذ المفتوح على الخادم', cut: pod.hostNetwork === true ? 'host-namespaces' : 'host-port' });
@@ -338,9 +349,10 @@
       const full = b => { const f = b.roleRef || {}; return f.name === 'cluster-admin' || of('ClusterRole').some(x => name(x) === f.name && RULES.find(r => r.id === 'rbac-wildcard').check(x)); };
       const bind = token && of('ClusterRoleBinding').find(b => full(b) && list(b.subjects).some(x => x.kind === 'ServiceAccount' && x.name === account && (x.namespace || 'default') === ns(o)));
       if (bind) { impact = 'cluster'; steps.push({ fr: `Avec la clé du compte ${account}, il contrôle tout le cluster`, en: `With the key of the ${account} account, they control the whole cluster`, ar: `بمفتاح الحساب ${account} يتحكم في الكلاستر كله`, cut: bind.roleRef.name === 'cluster-admin' ? 'cluster-admin' : 'rbac-wildcard' }); }
-      if (impact) paths.push({ app: `${o.kind} ${name(o)}`, exposed: !!door || direct, impact, steps });
+      const images = [...new Set([...containers, ...list(pod.initContainers)].map(c => c.image).filter(Boolean))];
+      paths.push({ app: `${o.kind} ${name(o)}`, exposed: !!door || direct, door, images, impact, steps });
     }
-    const rank = { cluster: 0, node: 1, data: 2 };
+    const rank = { cluster: 0, node: 1, data: 2, null: 3 };
     return paths.sort((a, b) => rank[a.impact] - rank[b.impact] || b.exposed - a.exposed);
   }
 
@@ -381,5 +393,5 @@
 
   // Kubernetes lit « defaultMode: 0644 » en octal, js-yaml en décimal : on convertit avant la lecture.
   const octal = text => text.replace(/^(\s*(?:- )?(?:defaultMode|mode):\s*)0o?([0-7]{3,4})(?=\s|$)/gm, (_, a, n) => a + parseInt(n, 8));
-  return { RULES, WEIGHT, FIXABLE, analyze, attackPaths, prioritize, autofix, octal, localFix };
+  return { RULES, WEIGHT, FIXABLE, analyze, attackPaths, exposure, prioritize, autofix, octal, localFix };
 });

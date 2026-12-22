@@ -106,6 +106,7 @@ metadata:
   name: boutique
   namespace: boutique
 spec:
+  type: LoadBalancer
   selector: { app: boutique }
   externalIPs: ["203.0.113.10"]
   ports:

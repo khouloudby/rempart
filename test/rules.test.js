@@ -5,7 +5,7 @@ const ids = r => r.findings.map(f => f.rule.id);
 const pod = (c = {}, spec = {}) => analyze([{ kind: 'Pod', metadata: { name: 'p' }, spec: { containers: [{ name: 'c', image: 'a:1', ...c }], ...spec } }]);
 const has = (r, id) => ids(r).includes(id);
 
-test('le fichier dangereux échoue aux 36 règles', () => { const r = run('dangereux'); assert.equal(RULES.length, 36); assert.deepEqual(RULES.map(x => x.id).filter(x => !ids(r).includes(x)), []); assert.equal(r.score, 0); });
+test('le fichier dangereux échoue à toutes les règles', () => { const r = run('dangereux'); assert.deepEqual(RULES.map(x => x.id).filter(x => !ids(r).includes(x)), []); assert.equal(r.score, 0); });
 test('le fichier protégé obtient 100', () => { const r = run('protege'); assert.deepEqual(ids(r), []); assert.equal(r.score, 100); });
 test('le fichier moyen est entre les deux', () => { const r = run('moyen'); assert.ok(r.score > 0 && r.score < 50, String(r.score)); });
 test('un problème critique garde la note sous 50', () => assert.ok(pod({ securityContext: { privileged: true } }).score <= 49));
@@ -102,7 +102,7 @@ test('les textes arabes sont en arabe, y compris dans le scénario', () => {
 });
 test('les priorités commencent par ce qui coupe le chemin', () => {
   const d = load('dangereux'), p = prioritize(analyze(d).findings, attackPaths(d));
-  assert.equal(p.length, 36);
+  assert.equal(p.length, RULES.length);
   assert.deepEqual(p.slice(0, 3).map(f => f.rule.id).sort(), ['cluster-admin', 'plain-secret', 'privileged']);
 });
 test('la page interdit toute connexion extérieure', () => {

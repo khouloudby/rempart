@@ -1,6 +1,6 @@
 {
   "name": "rempart",
-  "version": "0.9.0",
+  "version": "0.10.0",
   "description": "Explique simplement les erreurs de sécurité des fichiers Kubernetes, en français, anglais et arabe.",
   "license": "MIT",
   "private": true,

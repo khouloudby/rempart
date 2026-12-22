@@ -42,6 +42,25 @@ rempart fix app.yaml > corrige.yaml                      # l'original ne change 
 kubectl kustomize overlays/dev | rempart scan -          # lire le résultat d'une autre commande
 ```
 
+## Trier les failles trouvées par Trivy
+
+Trivy donne la liste des failles d'une image. `rempart triage` dit par lesquelles commencer : il regarde si l'application est ouverte vers l'extérieur et ce qu'un pirate atteindrait ensuite.
+
+```bash
+trivy image --format json -o site.json boutique/site:1.0
+rempart triage k8s/ site.json
+```
+
+| Ordre | Quand |
+|---|---|
+| Maintenant | faille critique ou élevée, correction disponible, application ouverte vers l'extérieur |
+| Ensuite | faille critique ou élevée, correction disponible, aucune porte d'entrée vue |
+| Plus tard | niveau moyen, faible ou inconnu |
+
+Les failles sans correction sont listées à part. Les failles du système sont regroupées : reconstruire l'image les corrige ensemble. Exemple à essayer dans ce dépôt : `rempart triage demo-trivy/app.yaml demo-trivy/site.json demo-trivy/rapports.json`.
+
+Ce tri donne un ordre, pas une preuve. Rempart ne sait pas si votre code utilise la partie fragile. Il reconnaît Ingress, Gateway API, Traefik IngressRoute, LoadBalancer, NodePort et les ports ouverts sur la machine, pas les autres entrées (Istio, tunnel, proxy externe).
+
 ## Dans GitHub Actions
 
 ```yaml
@@ -53,7 +72,7 @@ steps:
       min: "70"
 ```
 
-## Les 36 règles
+## Les règles
 
 | Niveau | Règles |
 |---|---|
@@ -81,7 +100,7 @@ La version 0.9 a été lancée sur 290 fichiers publics (kubernetes/examples, Ar
 
 ## Limites
 
-Rempart vérifie 36 règles et ne garantit pas la sécurité d'une application. Il ne cherche pas les failles dans les images. Pour cela, utilisez un outil comme [Trivy](https://github.com/aquasecurity/trivy).
+Rempart vérifie un nombre limité de règles et ne garantit pas la sécurité d'une application. Il ne cherche pas lui-même les failles dans les images : il trie celles que [Trivy](https://github.com/aquasecurity/trivy) trouve.
 
 ## Ajouter une règle
 
@@ -93,4 +112,4 @@ Le site affiche la nouvelle règle automatiquement. Sans texte arabe, elle s'aff
 
 ## Licence
 
-MIT. Le dossier `vendor` contient js-yaml (MIT) et les polices Red Hat et Cairo (SIL Open Font License).
+MIT. Les failles de `demo-trivy` viennent des rapports de test de Trivy (Apache 2.0). Le dossier `vendor` contient js-yaml (MIT) et les polices Red Hat et Cairo (SIL Open Font License).
