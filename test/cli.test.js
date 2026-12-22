@@ -22,3 +22,12 @@ test('les erreurs d’utilisation renvoient 2', () => {
   for (const a of [['scan'], ['scan', 'absent.yaml'], ['scan', 'exemples', '--severity', 'GRAVE'], ['scan', 'exemples', '--inconnu'], ['fix', 'exemples'], ['scan', 'exemples', '--min']]) assert.equal(run(a).status, 2, a.join(' '));
 });
 test('fix affiche un fichier corrigé', () => assert.match(run(['fix', 'exemples/dangereux.yaml']).stdout, /allowPrivilegeEscalation: false/));
+test('un dossier avec un modèle Helm est vérifié, un fichier cassé fait échouer', () => {
+  const dir = fs.mkdtempSync(path.join(require('os').tmpdir(), 'rempart-'));
+  fs.copyFileSync(path.join(root, 'exemples/protege.yaml'), path.join(dir, 'ok.yaml'));
+  fs.writeFileSync(path.join(dir, 'helm.yaml'), 'a: {{ .Values.a }}\nb: {{- if x }}');
+  const r = run(['scan', dir, '--en']); assert.equal(r.status, 0); assert.match(r.stderr, /Helm template skipped/); assert.match(r.stdout, /100\/100/);
+  fs.writeFileSync(path.join(dir, 'casse.yaml'), 'a: [1');
+  assert.equal(run(['scan', dir]).status, 2);
+  fs.rmSync(dir, { recursive: true });
+});

@@ -19,7 +19,9 @@
   const looksSecret = (name, value) => SECRET.test(name || '') && !NOT_SECRET.test(name || '') &&
     value !== undefined && value !== null && String(value) !== '' && !/^\$\(.+\)$/.test(String(value));
   const any = (xs, wanted) => list(xs).some(x => x === '*' || wanted.includes(x));
-  const allows = (o, resources, verbs) => list(o.rules).some(x => any(x.resources, resources) && any(x.verbs, verbs));
+  // Un rôle limité à un autre groupe (ex. custom.metrics.k8s.io) ne touche ni aux pods ni aux secrets.
+  const core = x => (Array.isArray(x.apiGroups) ? x.apiGroups : []).some(g => g === '' || g === '*');
+  const allows = (o, resources, verbs) => list(o.rules).some(x => core(x) && any(x.resources, resources) && any(x.verbs, verbs));
   // Le réglage du conteneur passe avant celui du pod.
   const setting = (c, pod, key) => (sec(c)[key] !== undefined ? sec(c)[key] : sec(pod)[key]);
 
@@ -37,62 +39,62 @@
     { id: 'plain-secret', level: 'critical',
       name: { fr: 'Mot de passe écrit dans le fichier', en: 'Password written in the file' },
       why: { fr: 'Toute personne qui lit ce fichier connaît le mot de passe. S’il arrive sur GitHub, il faut le changer.', en: 'Anyone who reads this file knows the password. If it reaches GitHub, it must be changed.' },
-      fix: 'env:\n  - name: DB_PASSWORD\n    valueFrom:\n      secretKeyRef:\n        name: mon-secret\n        key: password',
+      fix: 'env:\n  - name: DB_PASSWORD\n    valueFrom:\n      secretKeyRef:\n        name: my-secret\n        key: password',
       check: c => list(c.env).some(e => looksSecret(e.name, e.value)) },
     { id: 'secret-args', level: 'critical',
       name: { fr: 'Mot de passe dans la commande', en: 'Password in the command' },
       why: { fr: 'Le mot de passe est visible dans ce fichier et dans la liste des programmes en cours.', en: 'The password is visible in this file and in the list of running programs.' },
-      fix: 'args: ["--password=$(DB_PASSWORD)"]\nenv:\n  - name: DB_PASSWORD\n    valueFrom:\n      secretKeyRef:\n        name: mon-secret\n        key: password',
+      fix: 'args: ["--password=$(DB_PASSWORD)"]\nenv:\n  - name: DB_PASSWORD\n    valueFrom:\n      secretKeyRef:\n        name: my-secret\n        key: password',
       check: c => [...list(c.command), ...list(c.args)].some(a => { const m = /^--?([\w-]+)=(.+)$/.exec(String(a)); return !!m && looksSecret(m[1].replace(/-/g, '_'), m[2]); }) },
     { id: 'runtime-socket', level: 'critical', scope: 'pod',
       name: { fr: 'Contrôle du moteur de conteneurs', en: 'Control of the container engine' },
       why: { fr: 'Avec ce fichier du serveur, l’application peut lancer d’autres conteneurs et prendre la machine.', en: 'With this server file, the app can start other containers and take over the machine.' },
-      fix: '# Supprimez le volume qui utilise ce chemin\n# /var/run/docker.sock',
+      fix: '# Remove the volume that uses this path\n# /var/run/docker.sock',
       check: (_, pod) => list(pod.volumes).some(v => /(docker|containerd|crio)\.sock$/.test((v.hostPath || {}).path || '')) },
     { id: 'rbac-wildcard', level: 'critical', kinds: ['Role', 'ClusterRole'],
       name: { fr: 'Rôle qui autorise tout', en: 'Role that allows everything' },
       why: { fr: 'Celui qui reçoit ce rôle peut tout lire, modifier et supprimer.', en: 'Whoever gets this role can read, change and delete everything.' },
       fix: 'rules:\n  - apiGroups: [""]\n    resources: ["configmaps"]\n    verbs: ["get", "list"]',
-      check: o => list(o.rules).some(x => list(x.verbs).includes('*') && list(x.resources).includes('*')) },
+      check: o => list(o.rules).some(x => core(x) && list(x.verbs).includes('*') && list(x.resources).includes('*')) },
     { id: 'cluster-admin', level: 'critical', kinds: ['RoleBinding', 'ClusterRoleBinding'],
       name: { fr: 'Droits d’administrateur du cluster', en: 'Cluster administrator rights' },
       why: { fr: 'Le compte reçoit le rôle le plus puissant de Kubernetes. S’il est volé, tout est perdu.', en: 'The account gets the most powerful Kubernetes role. If it is stolen, everything is lost.' },
-      fix: 'roleRef:\n  apiGroup: rbac.authorization.k8s.io\n  kind: Role\n  name: lecture-seule',
+      fix: 'roleRef:\n  apiGroup: rbac.authorization.k8s.io\n  kind: Role\n  name: read-only',
       check: o => (o.roleRef || {}).name === 'cluster-admin' },
     { id: 'rbac-escalate', level: 'critical', kinds: ['Role', 'ClusterRole'],
       name: { fr: 'Rôle qui peut augmenter ses droits', en: 'Role that can raise its own rights' },
       why: { fr: 'Ce rôle peut se donner plus de droits ou agir à la place d’un autre compte.', en: 'This role can give itself more rights or act as another account.' },
-      fix: '# Retirez les actions "escalate", "bind" et "impersonate"\nverbs: ["get", "list"]',
+      fix: '# Remove the "escalate", "bind" and "impersonate" verbs\nverbs: ["get", "list"]',
       check: o => list(o.rules).some(x => list(x.verbs).some(v => ['escalate', 'bind', 'impersonate'].includes(v))) },
     { id: 'anonymous-binding', level: 'critical', kinds: ['RoleBinding', 'ClusterRoleBinding'],
       name: { fr: 'Droits donnés sans mot de passe', en: 'Rights given without a password' },
       why: { fr: 'Une personne qui n’est pas connectée reçoit des droits dans le cluster.', en: 'Someone who is not logged in receives rights in the cluster.' },
-      fix: 'subjects:\n  - kind: ServiceAccount\n    name: mon-application\n    namespace: mon-espace',
+      fix: 'subjects:\n  - kind: ServiceAccount\n    name: my-app\n    namespace: my-namespace',
       check: o => list(o.subjects).some(x => ['system:anonymous', 'system:unauthenticated'].includes(x.name)) },
     { id: 'rbac-secrets', level: 'high', kinds: ['Role', 'ClusterRole'],
       name: { fr: 'Rôle qui lit les secrets', en: 'Role that reads secrets' },
       why: { fr: 'Celui qui vole ce compte lit tous les mots de passe à sa portée.', en: 'Whoever steals this account can read every password within reach.' },
-      fix: 'rules:\n  - apiGroups: [""]\n    resources: ["secrets"]\n    resourceNames: ["mon-secret"]\n    verbs: ["get"]',
-      check: o => list(o.rules).some(x => !list(x.resourceNames).length && any(x.resources, ['secrets']) && any(x.verbs, ['get', 'list', 'watch'])) },
+      fix: 'rules:\n  - apiGroups: [""]\n    resources: ["secrets"]\n    resourceNames: ["my-secret"]\n    verbs: ["get"]',
+      check: o => list(o.rules).some(x => core(x) && !list(x.resourceNames).length && any(x.resources, ['secrets']) && any(x.verbs, ['get', 'list', 'watch'])) },
     { id: 'rbac-exec', level: 'high', kinds: ['Role', 'ClusterRole'],
       name: { fr: 'Rôle qui entre dans les conteneurs', en: 'Role that enters containers' },
       why: { fr: 'Ce rôle peut ouvrir un terminal dans les applications et y lancer des commandes.', en: 'This role can open a terminal inside apps and run commands there.' },
-      fix: '# Retirez "pods/exec" de la liste\nresources: ["pods"]\nverbs: ["get", "list"]',
+      fix: '# Remove "pods/exec" from the list\nresources: ["pods"]\nverbs: ["get", "list"]',
       check: o => allows(o, ['pods/exec'], ['create', 'get']) },
     { id: 'secret-in-file', level: 'high', kinds: ['Secret'],
       name: { fr: 'Secret enregistré dans le fichier', en: 'Secret saved in the file' },
       why: { fr: 'Un Secret Kubernetes est seulement encodé, pas chiffré. Dans Git, tout le monde peut le lire.', en: 'A Kubernetes Secret is only encoded, not encrypted. In Git, anyone can read it.' },
-      fix: '# Créez-le hors de Git :\n# kubectl create secret generic mon-secret --from-file=password\n# ou utilisez Sealed Secrets',
+      fix: '# Create it outside Git:\n# kubectl create secret generic my-secret --from-file=password\n# or use Sealed Secrets',
       check: o => [...Object.values(o.data || {}), ...Object.values(o.stringData || {})].some(v => v !== null && String(v) !== '') },
     { id: 'external-ip', level: 'high', kinds: ['Service'],
       name: { fr: 'Adresse externe imposée', en: 'Forced external address' },
       why: { fr: 'Ce réglage peut détourner le trafic destiné à une autre machine.', en: 'This setting can hijack traffic meant for another machine.' },
-      fix: '# Supprimez externalIPs et utilisez un Ingress\nspec:\n  type: ClusterIP',
+      fix: '# Remove externalIPs and use an Ingress\nspec:\n  type: ClusterIP',
       check: o => list((o.spec || {}).externalIPs).length > 0 },
     { id: 'configmap-secret', level: 'high', kinds: ['ConfigMap'],
       name: { fr: 'Mot de passe dans une ConfigMap', en: 'Password in a ConfigMap' },
       why: { fr: 'Une ConfigMap n’est pas faite pour les secrets. Beaucoup de comptes peuvent la lire.', en: 'A ConfigMap is not made for secrets. Many accounts can read it.' },
-      fix: '# Créez un Secret hors de Git :\n# kubectl create secret generic mon-secret --from-file=password',
+      fix: '# Create a Secret outside Git:\n# kubectl create secret generic my-secret --from-file=password',
       check: o => Object.entries(o.data || {}).some(([k, v]) => looksSecret(k, v)) },
     { id: 'dangerous-capabilities', level: 'high',
       name: { fr: 'Droits Linux dangereux ajoutés', en: 'Dangerous Linux rights added' },
@@ -102,7 +104,7 @@
     { id: 'host-path', level: 'high', scope: 'pod',
       name: { fr: 'Dossier du serveur ouvert à l’application', en: 'Server folder open to the app' },
       why: { fr: 'L’application peut lire ou modifier des fichiers du serveur lui-même.', en: 'The app can read or change files on the server itself.' },
-      fix: 'volumes:\n  - name: donnees\n    persistentVolumeClaim:\n      claimName: mes-donnees',
+      fix: 'volumes:\n  - name: data\n    persistentVolumeClaim:\n      claimName: my-data',
       check: (_, pod) => list(pod.volumes).some(v => v.hostPath) },
     { id: 'run-as-root', level: 'high',
       name: { fr: 'L’application peut tourner en administrateur', en: 'The app may run as administrator' },
@@ -122,7 +124,7 @@
     { id: 'image-tag', level: 'medium',
       name: { fr: 'Version de l’image imprécise', en: 'Vague image version' },
       why: { fr: 'Avec « latest » ou sans version, vous ne savez pas quel code tourne vraiment, et le retour arrière est difficile.', en: 'With “latest” or no version, you do not know which code is really running, and rolling back is hard.' },
-      fix: 'image: mon-application:1.4.2',
+      fix: 'image: my-app:1.4.2',
       check: c => { if (!c.image) return false; const i = String(c.image); if (i.includes('@sha256:')) return false; const last = i.split('/').pop(); return !last.includes(':') || last.endsWith(':latest'); } },
     { id: 'limits', level: 'medium',
       name: { fr: 'Pas de limite de mémoire', en: 'No memory limit' },
@@ -147,12 +149,12 @@
     { id: 'default-account', level: 'medium', kinds: ['RoleBinding', 'ClusterRoleBinding'],
       name: { fr: 'Droits donnés au compte par défaut', en: 'Rights given to the default account' },
       why: { fr: 'Toutes les applications sans compte précis dans cet espace reçoivent ces droits.', en: 'Every app without its own account in this namespace receives these rights.' },
-      fix: 'subjects:\n  - kind: ServiceAccount\n    name: mon-application\n    namespace: mon-espace',
+      fix: 'subjects:\n  - kind: ServiceAccount\n    name: my-app\n    namespace: my-namespace',
       check: o => list(o.subjects).some(x => x.kind === 'ServiceAccount' && x.name === 'default') },
     { id: 'ingress-tls', level: 'medium', kinds: ['Ingress'],
       name: { fr: 'Site sans HTTPS', en: 'Site without HTTPS' },
       why: { fr: 'Les mots de passe des visiteurs peuvent être lus pendant leur trajet sur le réseau.', en: 'Visitors’ passwords can be read while they travel over the network.' },
-      fix: 'spec:\n  tls:\n    - hosts: ["mon-site.example"]\n      secretName: mon-site-tls',
+      fix: 'spec:\n  tls:\n    - hosts: ["my-site.example"]\n      secretName: my-site-tls',
       check: o => !list((o.spec || {}).tls).length },
     { id: 'read-only', level: 'low',
       name: { fr: 'Fichiers du conteneur modifiables', en: 'Container files can be changed' },
@@ -211,6 +213,18 @@
   };
   for (const x of RULES) { const t = AR[x.id]; x.name.ar = x.name.ar || (t ? t[0] : x.name.fr); x.why.ar = x.why.ar || (t ? t[1] : x.why.fr); }
 
+  // Les corrections sont écrites en anglais. Seuls leurs commentaires sont traduits.
+  const COMMENTS = {
+    '# Remove the volume that uses this path': { fr: '# Supprimez le volume qui utilise ce chemin', ar: '# احذف وحدة التخزين التي تستعمل هذا المسار' },
+    '# Remove the "escalate", "bind" and "impersonate" verbs': { fr: '# Retirez les actions "escalate", "bind" et "impersonate"', ar: '# احذف الأفعال "escalate" و"bind" و"impersonate"' },
+    '# Remove "pods/exec" from the list': { fr: '# Retirez "pods/exec" de la liste', ar: '# احذف "pods/exec" من القائمة' },
+    '# Create it outside Git:': { fr: '# Créez-le hors de Git :', ar: '# أنشئه خارج Git:' },
+    '# or use Sealed Secrets': { fr: '# ou utilisez Sealed Secrets', ar: '# أو استعمل Sealed Secrets' },
+    '# Remove externalIPs and use an Ingress': { fr: '# Supprimez externalIPs et utilisez un Ingress', ar: '# احذف externalIPs واستعمل Ingress' },
+    '# Create a Secret outside Git:': { fr: '# Créez un Secret hors de Git :', ar: '# أنشئ Secret خارج Git:' },
+  };
+  const localFix = (rule, lang) => rule.fix.split('\n').map(l => (COMMENTS[l] || {})[lang] || l).join('\n');
+
   function podSpec(o) {
     const s = o.spec || {};
     if (o.kind === 'Pod') return s;
@@ -223,18 +237,20 @@
 
   // docs : objets déjà lus depuis le YAML. Renvoie la note, les problèmes et les objets vérifiés.
   function analyze(docs) {
-    const failed = new Map(), applies = new Set(), apps = [];
-    const add = (r, where) => { applies.add(r.id); if (where.length) failed.set(r.id, [...(failed.get(r.id) || []), ...where]); };
+    const failed = new Map(), applies = new Set(), apps = [], ignored = [];
+    // Exception acceptée : annotations rempart/ignore (liste de règles) et rempart/reason (obligatoire).
+    const excused = (r, o) => { const a = (o.metadata || {}).annotations || {}; return !!String(a['rempart/reason'] || '').trim() && String(a['rempart/ignore'] || '').split(',').map(x => x.trim()).includes(r.id); };
+    const add = (r, where, o, app) => { applies.add(r.id); if (where.length && excused(r, o)) ignored.push({ id: r.id, app, reason: String(o.metadata.annotations['rempart/reason']).trim() }); else if (where.length) failed.set(r.id, [...(failed.get(r.id) || []), ...where]); };
     for (const o of flatten(docs)) {
       const app = `${o.kind} ${(o.metadata || {}).name || '?'}`, pod = podSpec(o);
       const other = RULES.filter(r => r.kinds && r.kinds.includes(o.kind));
       if (other.length) apps.push(app);
-      for (const r of other) add(r, r.check(o) ? [app] : []);
+      for (const r of other) add(r, r.check(o) ? [app] : [], o, app);
       if (!pod || typeof pod !== 'object') continue;
       apps.push(app);
       const containers = [...list(pod.containers), ...list(pod.initContainers).map(c => ({ ...c, _init: true }))];
       for (const r of RULES.filter(x => !x.kinds)) add(r, r.scope === 'pod' ? (r.check({}, pod, o) ? [app] : [])
-        : containers.filter(c => r.check(c, pod, o)).map(c => `${app}, ${c.name || '?'}`));
+        : containers.filter(c => r.check(c, pod, o)).map(c => `${app}, ${c.name || '?'}`), o, app);
     }
     // Seules les règles qui concernent ce fichier comptent dans la note.
     const total = RULES.filter(r => applies.has(r.id)).reduce((s, r) => s + WEIGHT[r.level], 0);
@@ -242,7 +258,7 @@
     let score = apps.length ? Math.round(100 * (1 - findings.reduce((s, f) => s + WEIGHT[f.rule.level], 0) / total)) : null;
     // Un seul problème critique suffit pour rester sous la moyenne.
     if (score !== null && findings.some(f => f.rule.level === 'critical')) score = Math.min(score, 49);
-    return { score, findings, apps, applies: [...applies] };
+    return { score, findings, apps, applies: [...applies], ignored };
   }
 
   // Relie les objets du fichier pour raconter ce qu'un pirate pourrait faire, étape par étape.
@@ -321,5 +337,5 @@
 
   // Kubernetes lit « defaultMode: 0644 » en octal, js-yaml en décimal : on convertit avant la lecture.
   const octal = text => text.replace(/^(\s*(?:- )?(?:defaultMode|mode):\s*)0o?([0-7]{3,4})(?=\s|$)/gm, (_, a, n) => a + parseInt(n, 8));
-  return { RULES, WEIGHT, FIXABLE, analyze, attackPaths, prioritize, autofix, octal };
+  return { RULES, WEIGHT, FIXABLE, analyze, attackPaths, prioritize, autofix, octal, localFix };
 });

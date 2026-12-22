@@ -63,6 +63,23 @@ steps:
 
 For real use, replace `main` with a full commit SHA.
 
+## Accept a risk, with a reason
+
+Some apps really need a risky setting. Say so in the file. Without a reason, the rule still fails, and accepted exceptions stay visible in the report:
+
+```yaml
+metadata:
+  annotations:
+    rempart/ignore: "privileged, host-path"
+    rempart/reason: "Network agent, reviewed by the platform team"
+```
+
+The attack path is still shown.
+
+## Tested on real projects
+
+Version 0.8 was run on 290 public files from [kubernetes/examples](https://github.com/kubernetes/examples), [Argo CD](https://github.com/argoproj/argo-cd), [Online Boutique](https://github.com/GoogleCloudPlatform/microservices-demo) and [ingress-nginx](https://github.com/kubernetes/ingress-nginx), with no crash. This run revealed a false alarm on `prometheus-adapter`, now fixed and covered by a test. It does not measure how many problems Rempart misses.
+
 ## Limits
 
 - 30 rules is a small set. [Trivy](https://github.com/aquasecurity/trivy) and [Kubescape](https://github.com/kubescape/kubescape) check far more. Use them for production.

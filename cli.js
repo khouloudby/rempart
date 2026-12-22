@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Rempart dans le terminal. Exemple : rempart scan k8s/ --severity CRITICAL,HIGH --exit-code 1
 const fs = require('fs'), path = require('path'), yaml = require('js-yaml');
-const { analyze, attackPaths, prioritize, autofix, octal } = require('./rules.js');
+const { analyze, attackPaths, prioritize, autofix, octal, localFix } = require('./rules.js');
 const { version } = require('./package.json');
 
 const HELP = {
@@ -72,10 +72,17 @@ if (o.fix && files.length !== 1) stop(say('La correction accepte un seul fichier
 
 const color = process.stdout.isTTY && !process.env.NO_COLOR, paint = (c, t) => (color ? `\x1b[${c}m${t}\x1b[0m` : t);
 const TONE = { critical: '1;31', high: '31', medium: '33', low: '36' };
-const all = [], results = [], count = {}; let left = 0, bad = false;
+const all = [], results = [], count = {}; let left = 0, bad = false, unread = 0;
 for (const f of files) {
   const label = f === '-' ? say('entrée', 'stdin') : f;
-  let docs; try { docs = yaml.loadAll(octal(fs.readFileSync(f === '-' ? 0 : f, 'utf8').replace(/^\uFEFF/, ''))); } catch (e) { stop(`${label} : ${say('fichier illisible', 'cannot read file')} : ${e.message}`); }
+  let docs; try { docs = yaml.loadAll(octal(fs.readFileSync(f === '-' ? 0 : f, 'utf8').replace(/^\uFEFF/, ''))); } catch (e) {
+    // Un modèle Helm n'est pas du YAML : on le signale. Un autre fichier illisible fait échouer la commande à la fin.
+    const helm = f !== '-' && fs.readFileSync(f, 'utf8').includes('{{');
+    if (!helm) unread++;
+    console.error(`${label} : ${helm ? say('modèle Helm ignoré. Utilisez : helm template . | rempart scan -', 'Helm template skipped. Use: helm template . | rempart scan -') : `${say('fichier illisible', 'cannot read file')} : ${e.message.split('\n')[0]}`}`);
+    if (o.fix) process.exit(2);
+    continue;
+  }
   if (o.fix) { process.stdout.write(autofix(docs).filter(Boolean).map(d => yaml.dump(d, { noRefs: true, lineWidth: -1 })).join('---\n')); process.exit(0); }
   all.push(...docs);
   const r = analyze(docs); if (r.score === null) continue;
@@ -83,7 +90,7 @@ for (const f of files) {
   const findings = prioritize(r.findings, attackPaths(docs)).filter(x => o.levels.includes(x.rule.level));
   left += findings.length;
   for (const x of findings) count[x.rule.level] = (count[x.rule.level] || 0) + 1;
-  results.push({ file: label, score: r.score, findings: findings.map(x => ({ id: x.rule.id, severity: x.rule.level.toUpperCase(), title: x.rule.name[o.lang], risk: x.rule.why[o.lang], fix: x.rule.fix, where: x.where })) });
+  results.push({ file: label, score: r.score, ignored: r.ignored, findings: findings.map(x => ({ id: x.rule.id, severity: x.rule.level.toUpperCase(), title: x.rule.name[o.lang], risk: x.rule.why[o.lang], fix: localFix(x.rule, o.lang), where: x.where })) });
 }
 if (!results.length) stop(say('Aucun objet à vérifier trouvé.', 'Nothing to check found.'));
 // Tous les fichiers ensemble : un chemin d'attaque passe souvent par plusieurs fichiers.
@@ -99,7 +106,8 @@ else {
       console.log(x.fix.replace(/^/gm, '              '));
     }
   }
+  for (const r of results) for (const x of r.ignored) console.log(`\n  ${say('Exception acceptée', 'Accepted exception')} : ${x.id} (${x.app}) : ${x.reason}`);
   for (const a of paths) console.log(`\n${paint('1;31', say('Chemin possible pour un attaquant', 'Possible attack path'))} : ${a.app}\n${a.steps.map((s, i) => `  ${i + 1}. ${s.text}${s.fix ? `  [${say('à corriger', 'fix')} : ${s.fix}]` : ''}`).join('\n')}`);
   console.log(`\n${paint('1', `Total : ${left}`)} (${o.levels.map(l => `${l.toUpperCase()}: ${count[l] || 0}`).join(', ')})`);
 }
-process.exitCode = left && o.exit ? o.exit : bad ? 1 : 0;
+process.exitCode = unread ? 2 : left && o.exit ? o.exit : bad ? 1 : 0;

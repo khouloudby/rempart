@@ -64,6 +64,21 @@ steps:
 
 Seules les règles qui concernent votre fichier comptent dans la note. Une erreur critique la garde sous 50.
 
+## Accepter un risque, avec une raison
+
+```yaml
+metadata:
+  annotations:
+    rempart/ignore: "privileged, host-path"
+    rempart/reason: "Agent réseau, vérifié par l'équipe"
+```
+
+Sans raison, la règle échoue toujours. L'exception reste visible dans le rapport, et le chemin d'attaque aussi.
+
+## Testé sur de vrais projets
+
+La version 0.8 a été lancée sur 290 fichiers publics (kubernetes/examples, Argo CD, Online Boutique, ingress-nginx), sans plantage. Ce test a révélé une fausse alerte sur `prometheus-adapter`, corrigée depuis. Il ne mesure pas les problèmes que Rempart ne voit pas.
+
 ## Limites
 
 Rempart vérifie 30 règles et ne garantit pas la sécurité d'une application. Il ne cherche pas les failles dans les images. Pour cela, utilisez un outil comme [Trivy](https://github.com/aquasecurity/trivy).

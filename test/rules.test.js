@@ -1,5 +1,5 @@
 const test = require('node:test'), assert = require('node:assert'), fs = require('fs'), yaml = require('js-yaml');
-const { analyze, attackPaths, prioritize, autofix, octal, FIXABLE, RULES } = require('../rules.js');
+const { analyze, attackPaths, prioritize, autofix, octal, localFix, FIXABLE, RULES } = require('../rules.js');
 const run = f => analyze(yaml.loadAll(fs.readFileSync(`${__dirname}/../exemples/${f}.yaml`, 'utf8')));
 const ids = r => r.findings.map(f => f.rule.id);
 const pod = (c = {}, spec = {}) => analyze([{ kind: 'Pod', metadata: { name: 'p' }, spec: { containers: [{ name: 'c', image: 'a:1', ...c }], ...spec } }]);
@@ -66,7 +66,7 @@ test('Ingress, rôles et ConfigMap', () => {
 });
 
 const one = (rule, bad, good) => { assert.ok(has(analyze([bad]), rule), rule + ' doit alerter'); assert.ok(!has(analyze([good]), rule), rule + ' ne doit pas alerter'); };
-const role = (resources, verbs, more) => ({ kind: 'Role', rules: [{ resources, verbs, ...more }] });
+const role = (resources, verbs, more) => ({ kind: 'Role', rules: [{ apiGroups: [''], resources, verbs, ...more }] });
 test('nouvelles règles sur les droits et les services', () => {
   one('rbac-secrets', role(['secrets'], ['get']), role(['secrets'], ['get'], { resourceNames: ['a'] }));
   one('rbac-exec', role(['pods/exec'], ['create']), role(['pods'], ['create']));
@@ -109,4 +109,26 @@ test('la page interdit toute connexion extérieure', () => {
   const page = fs.readFileSync(`${__dirname}/../index.html`, 'utf8');
   assert.match(page, /default-src 'none'; script-src 'self'/); assert.match(page, /connect-src 'none'/);
   assert.doesNotMatch(page, /(src|href)="https?:/);
+});
+test('le site utilise la même version de js-yaml que la commande', () => {
+  const read = f => fs.readFileSync(`${__dirname}/../${f}`, 'utf8').replace(/\r\n/g, '\n');
+  assert.equal(read('vendor/js-yaml.min.js'), read('node_modules/js-yaml/dist/js-yaml.min.js'));
+});
+test('les corrections sont traduites, sans français dans la version anglaise', () => {
+  for (const x of RULES) {
+    const comments = l => localFix(x, l).split('\n').filter(y => y.startsWith('# ') && !/^# (kubectl|\/)/.test(y));
+    assert.doesNotMatch(localFix(x, 'en'), /[àâéèêç]|Supprimez|Retirez|utilisez|mon-|mes-/, x.id);
+    comments('en').forEach((c, i) => { assert.notEqual(comments('fr')[i], c, x.id); assert.match(comments('ar')[i], /[\u0600-\u06ff]/, x.id); });
+  }
+});
+test('pas de fausse alerte pour un rôle limité aux métriques (cas réel : prometheus-adapter)', () => {
+  const r = analyze([{ kind: 'ClusterRole', metadata: { name: 'a' }, rules: [{ apiGroups: ['custom.metrics.k8s.io'], resources: ['*'], verbs: ['*'] }] }]);
+  assert.deepEqual(ids(r), []);
+  assert.ok(has(analyze([{ kind: 'ClusterRole', rules: [{ apiGroups: ['*'], resources: ['*'], verbs: ['*'] }] }]), 'rbac-wildcard'));
+});
+test('une exception demande une raison et reste visible', () => {
+  const p = annotations => analyze([{ kind: 'Pod', metadata: { name: 'p', annotations }, spec: { containers: [{ name: 'c', securityContext: { privileged: true } }] } }]);
+  assert.ok(has(p({ 'rempart/ignore': 'privileged' }), 'privileged'));
+  const ok = p({ 'rempart/ignore': 'privileged, probes', 'rempart/reason': 'Agent réseau' });
+  assert.ok(!has(ok, 'privileged')); assert.ok(has(ok, 'run-as-root')); assert.deepEqual(ok.ignored.map(x => x.id).sort(), ['privileged', 'probes']);
 });
